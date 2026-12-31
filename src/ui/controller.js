@@ -1169,7 +1169,8 @@ function updateOrganismInspector(info) {
   let badges = '';
   if (info.hasBrain) badges += `<span class="micro-tag brain">涌现神经脑</span>`;
   if (info.hasMembrane) badges += `<span class="micro-tag armor">细胞护膜</span>`;
-  if (info.hasJaw) badges += `<span class="micro-tag jaw">利齿消化口器</span>`;
+  if (info.hasLeech) badges += `<span class="micro-tag embryo">吸血汲取吸盘</span>`;
+  if (info.hasJaw) badges += `<span class="micro-tag jaw">可切连利齿口器</span>`;
   if (info.assemblingEmbryos > 0) badges += `<span class="micro-tag embryo">胚胎组装中</span>`;
   else if (info.hasSpore) badges += `<span class="micro-tag symbio">育儿囊</span>`;
   if (info.chimeric) badges += `<span class="micro-tag chimera">跨谱系嵌合</span>`;

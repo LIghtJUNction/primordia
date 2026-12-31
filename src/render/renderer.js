@@ -2,7 +2,7 @@
 // Features: studio petri-dish boundary frame, 12-hue bioluminescence, color-tinted bonds,
 // live bioelectric neural sparks, visible umbilical embryo cords, and Retina organism microscope.
 
-import { MAX_BONDS, MAX_CELLS, T_NEURON, T_SENSOR } from '../sim/engine.js';
+import { MAX_BONDS, MAX_CELLS, T_FANG, T_LEECH, T_NEURON, T_SENSOR } from '../sim/engine.js';
 
 export class PixelRenderer {
   constructor(canvas, engine) {
@@ -433,6 +433,67 @@ export class PixelRenderer {
         for (let k = 0; k < neuralSparks.length; k += 2) {
           ctx.fillRect(neuralSparks[k] - hd, neuralSparks[k + 1] - hd, dotSz, dotSz);
         }
+      }
+
+      // --- Active Leech Siphon Tethers & Fang Mechanical Clamps ---
+      const siphonSegs = [];
+      const siphonDrops = [];
+      const clampSegs = [];
+      const siphonPhase = (this.animTime * 2.2) % 1;
+
+      for (let i = 0; i < MAX_CELLS; i++) {
+        if (!eng.alive[i]) continue;
+        const ti = eng.type[i];
+        if (ti === T_LEECH && eng.leechTarget[i] >= 0) {
+          const tgt = eng.leechTarget[i];
+          if (eng.alive[tgt]) {
+            const x1 = vpCX + (eng.x[i] - camX) * scale;
+            const y1 = vpCY + (eng.y[i] - camY) * scale;
+            const x2 = vpCX + (eng.x[tgt] - camX) * scale;
+            const y2 = vpCY + (eng.y[tgt] - camY) * scale;
+            siphonSegs.push(x1, y1, x2, y2);
+            // Energy droplet visibly flowing FROM victim (x2,y2) INTO Leech (x1,y1)!
+            siphonDrops.push(x2 + (x1 - x2) * siphonPhase, y2 + (y1 - y2) * siphonPhase);
+          }
+        } else if (ti === T_FANG && eng.fangClamp[i] >= 0) {
+          const tgt = eng.fangClamp[i];
+          if (eng.alive[tgt]) {
+            const x1 = vpCX + (eng.x[i] - camX) * scale;
+            const y1 = vpCY + (eng.y[i] - camY) * scale;
+            const x2 = vpCX + (eng.x[tgt] - camX) * scale;
+            const y2 = vpCY + (eng.y[tgt] - camY) * scale;
+            clampSegs.push(x1, y1, x2, y2);
+          }
+        }
+      }
+
+      if (siphonSegs.length > 0) {
+        ctx.strokeStyle = lightMode ? 'rgba(225, 29, 72, 0.85)' : 'rgba(255, 42, 133, 0.92)';
+        ctx.lineWidth = Math.max(1.4, Math.min(2.6, scale * 0.30));
+        ctx.beginPath();
+        for (let k = 0; k < siphonSegs.length; k += 4) {
+          ctx.moveTo(siphonSegs[k], siphonSegs[k + 1]);
+          ctx.lineTo(siphonSegs[k + 2], siphonSegs[k + 3]);
+        }
+        ctx.stroke();
+
+        const ds = Math.max(2, Math.min(3.4, scale * 0.40));
+        const hds = ds * 0.5;
+        ctx.fillStyle = '#FFE4F0';
+        for (let k = 0; k < siphonDrops.length; k += 2) {
+          ctx.fillRect(siphonDrops[k] - hds, siphonDrops[k + 1] - hds, ds, ds);
+        }
+      }
+
+      if (clampSegs.length > 0) {
+        ctx.strokeStyle = lightMode ? 'rgba(217, 119, 6, 0.88)' : 'rgba(255, 214, 10, 0.90)';
+        ctx.lineWidth = Math.max(1.5, Math.min(2.8, scale * 0.32));
+        ctx.beginPath();
+        for (let k = 0; k < clampSegs.length; k += 4) {
+          ctx.moveTo(clampSegs[k], clampSegs[k + 1]);
+          ctx.lineTo(clampSegs[k + 2], clampSegs[k + 3]);
+        }
+        ctx.stroke();
       }
     }
 

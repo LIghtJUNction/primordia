@@ -8,6 +8,7 @@ import {
   T_ARMOR,
   T_DIGEST,
   T_FANG,
+  T_LEECH,
   T_MOTOR,
   T_NEURON,
   T_SENSOR,
@@ -237,8 +238,9 @@ export class EcosystemAnalyzer {
     const n = cells.length;
     const distinctTypes = counts.filter((c) => c > 0).length;
     const hasMembrane = counts[T_ARMOR] >= 2;
-    const hasJaw = counts[T_FANG] >= 1 && counts[T_DIGEST] >= 1;
-    const hasBrain = counts[T_NEURON] >= 1 && (counts[T_SENSOR] >= 1 || counts[T_MOTOR] >= 1);
+    const hasJaw = counts[T_FANG] >= 1 && (counts[T_DIGEST] >= 1 || counts[T_LEECH] >= 1);
+    const hasLeech = counts[T_LEECH] >= 1;
+    const hasBrain = counts[T_NEURON] >= 1 && (counts[T_SENSOR] >= 1 || counts[T_MOTOR] >= 1 || counts[T_FANG] >= 1);
     const hasSpore = counts[T_SPORE] >= 1;
 
     return {
@@ -257,6 +259,7 @@ export class EcosystemAnalyzer {
       neuralActivity: sumSig / n,
       hasMembrane,
       hasJaw,
+      hasLeech,
       hasBrain,
       hasSpore,
       assemblingEmbryos,

@@ -1,11 +1,11 @@
 // Persistent Browser Memory, Multi-Slot Saves & Compressed URL Share Codec for Primordia (v4 9-Atomic Engine)
 
-const DB_NAME = 'primordia_memory_v3';
+const DB_NAME = 'primordia_memory_v4';
 const STORE_AUTOSAVE = 'autosave';
 const STORE_SLOTS = 'slots';
 const AUTOSAVE_KEY = 'current';
-const META_KEY = 'primordia_meta_v3';
-const FALLBACK_KEY = 'primordia_fallback_v3';
+const META_KEY = 'primordia_meta_v4';
+const FALLBACK_KEY = 'primordia_fallback_v4';
 
 function openDB() {
   return new Promise((resolve, reject) => {
@@ -55,7 +55,7 @@ export function compactPayload(payload) {
     if (!isAllZero(e.fields.userToxin)) fObj.ut = Q10(e.fields.userToxin);
   }
   return {
-    v: 4,
+    v: 5,
     t: payload.savedAt || Date.now(),
     ui: payload.ui || null,
     cam: payload.camera
@@ -111,6 +111,7 @@ export function compactPayload(payload) {
       sb: Q100(e.gSynBias),
       mm: Q100(e.mem),
       um: Array.from(e.umb),
+      lc: e.lch ? Array.from(e.lch) : null,
       bd: Array.from(e.bonds),
       f: fObj,
     },
@@ -118,7 +119,7 @@ export function compactPayload(payload) {
 }
 
 export function expandPayload(c) {
-  if (!c || c.v !== 4 || !c.e) return null;
+  if (!c || c.v !== 5 || !c.e) return null;
   const e = c.e;
   const fSize = e.f ? e.f.gw * e.f.gh : 0;
   const fields = e.f
@@ -136,7 +137,7 @@ export function expandPayload(c) {
     : null;
 
   return {
-    schema: 'primordia-v4',
+    schema: 'primordia-v5',
     savedAt: c.t || Date.now(),
     ui: c.ui || null,
     camera: c.cam
@@ -151,7 +152,7 @@ export function expandPayload(c) {
         }
       : null,
     engine: {
-      version: 4,
+      version: 5,
       worldW: e.w,
       worldH: e.h,
       config: e.cfg,
@@ -188,6 +189,7 @@ export function expandPayload(c) {
       gSynBias: UQ100(e.sb),
       mem: UQ100(e.mm),
       umb: Int32Array.from(e.um),
+      lch: e.lc ? Int32Array.from(e.lc) : Int32Array.from({ length: e.n }, () => -1),
       bonds: Int32Array.from(e.bd),
       fields,
     },
@@ -234,9 +236,9 @@ export async function encodeShareCode(payload) {
   const raw = new TextEncoder().encode(JSON.stringify(compact));
   if (typeof CompressionStream !== 'undefined') {
     const gz = await gzipBytes(raw);
-    return 'gz4.' + bytesToBase64Url(gz);
+    return 'gz5.' + bytesToBase64Url(gz);
   }
-  return 'raw4.' + bytesToBase64Url(raw);
+  return 'raw5.' + bytesToBase64Url(raw);
 }
 
 export async function decodeShareCode(input) {
@@ -247,12 +249,12 @@ export async function decodeShareCode(input) {
     code = code.slice(hashIdx + 5).split('&')[0];
   }
   try {
-    if (code.startsWith('gz4.')) {
+    if (code.startsWith('gz5.')) {
       const gz = base64UrlToBytes(code.slice(4));
       const raw = await gunzipBytes(gz);
       return expandPayload(JSON.parse(new TextDecoder().decode(raw)));
     }
-    if (code.startsWith('raw4.')) {
+    if (code.startsWith('raw5.')) {
       const raw = base64UrlToBytes(code.slice(5));
       return expandPayload(JSON.parse(new TextDecoder().decode(raw)));
     }
@@ -336,7 +338,7 @@ export class MemoryStore {
           req.onsuccess = () => resolve(req.result || null);
           req.onerror = () => reject(req.error);
         });
-        if (rec && rec.engine?.version === 4) {
+        if (rec && rec.engine?.version === 5) {
           this.lastSavedAt = rec.savedAt || 0;
           return rec;
         }
