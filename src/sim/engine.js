@@ -3,8 +3,8 @@
 // Dedicated totipotent Stem cells asymmetrically differentiate into specialized organs & visibly assemble embryos!
 // Online Reinforcement-Learning Neurons compute & iterate behavioral policies during life.
 
-import { EnvironmentFields } from './fields.js?v=8.1';
-import { ATOM_TYPES, DEFAULT_CONFIG, DEFAULT_MATRIX, PRESETS, cloneMatrix } from './presets.js?v=8.1';
+import { EnvironmentFields } from './fields.js?v=9';
+import { ATOM_TYPES, DEFAULT_CONFIG, DEFAULT_MATRIX, PRESETS, cloneMatrix } from './presets.js?v=9';
 
 export const MAX_CELLS = 3600;
 export const MAX_BONDS = 4;
@@ -28,6 +28,11 @@ export const REPRO_VIVIPAROUS = 0; // Umbilical live-birth embryo assembly
 export const REPRO_OVIPAROUS  = 1; // Armored yolk egg incubation & hatching
 export const REPRO_SPORE      = 2; // Multi-propagule lightweight drifting micro-spores
 export const REPRO_SEXUAL     = 3; // Motile gametes that fuse & genetically recombine!
+
+export const BOND_STRUCT = 0; // Steady collagen structural ligament
+export const BOND_MUSCLE = 1; // Contractile muscle fiber (neural/myogenic rhythmic shortening)
+export const BOND_SPRING = 2; // Elastic catapult launcher (charges & snaps apart conserving momentum!)
+export const BOND_AXON   = 3; // High-speed long-reach bioelectric axon wire
 
 const R_MAX = 11.0;
 const R_CORE = 2.15;
@@ -76,6 +81,11 @@ export class PixelLifeEngine {
     this.fangMode = new Uint8Array(MAX_CELLS);
     this.fangClamp = new Int32Array(MAX_CELLS);
     this.fangClampUid = new Int32Array(MAX_CELLS);
+    this.coopTarget = new Int32Array(MAX_CELLS);
+    this.coopTargetUid = new Int32Array(MAX_CELLS);
+    this.coopAge = new Uint16Array(MAX_CELLS);
+    this.mutCount = new Uint16Array(MAX_CELLS);
+    this.mutFlash = new Float32Array(MAX_CELLS);
 
     // Expressing atomic type: Stem cells can differentiate; somatic cells stay specialized!
     this.type = new Uint8Array(MAX_CELLS);
@@ -93,6 +103,7 @@ export class PixelLifeEngine {
     this.gAsym = new Float32Array(MAX_CELLS);
     this.gBudSize = new Uint8Array(MAX_CELLS);
     this.gReproMode = new Uint8Array(MAX_CELLS); // 0:Viviparous, 1:Oviparous, 2:Spore, 3:Sexual (evolvable!)
+    this.gBondKind = new Uint8Array(MAX_CELLS);  // 0:Struct, 1:Muscle, 2:Catapult Spring, 3:Axon (evolvable!)
     this.gSense = new Float32Array(MAX_CELLS);
     this.gHueShift = new Float32Array(MAX_CELLS);
 
@@ -128,7 +139,11 @@ export class PixelLifeEngine {
     this._touchForeign = new Uint8Array(MAX_CELLS); // Strictly tactile contact (d < R_BITE) only!
 
     this.bondPeer = new Int32Array(MAX_CELLS * MAX_BONDS);
+    this.bondKind = new Uint8Array(MAX_CELLS * MAX_BONDS);    // 0:Struct, 1:Muscle, 2:Spring, 3:Axon
+    this.bondCharge = new Float32Array(MAX_CELLS * MAX_BONDS); // Muscle contraction [-1,1] or Spring elastic charge [0,1]
     this.bondCount = new Uint8Array(MAX_CELLS);
+    this.launchBoost = new Uint8Array(MAX_CELLS); // Post-catapult ballistic flight ticks (allows high-speed launch!)
+    this.launchPops = []; // Short-lived localized visual recoil rings at catapult snap points (<= 4 world units)
 
     this.flash = new Float32Array(MAX_CELLS);
     this.freeStack = new Int32Array(MAX_CELLS);
@@ -145,6 +160,10 @@ export class PixelLifeEngine {
     this.birthsTotal = 0;
     this.deathsTotal = 0;
     this.fertilizationsTotal = 0;
+    this.launchesTotal = 0;
+    this.mutationsTotal = 0;
+    this.coopEventsTotal = 0;
+    this.competeEventsTotal = 0;
 
     this.loadPreset(this.config.presetId || 'vents');
   }
@@ -178,7 +197,11 @@ export class PixelLifeEngine {
     this.alive.fill(0);
     this.uid.fill(0);
     this.bondPeer.fill(-1);
+    this.bondKind.fill(0);
+    this.bondCharge.fill(0);
     this.bondCount.fill(0);
+    this.launchBoost.fill(0);
+    this.launchPops.length = 0;
     this.umbilicalParent.fill(-1);
     this.leechTarget.fill(-1);
     this.leechTargetUid.fill(0);
@@ -186,6 +209,11 @@ export class PixelLifeEngine {
     this.fangMode.fill(0);
     this.fangClamp.fill(-1);
     this.fangClampUid.fill(0);
+    this.coopTarget.fill(-1);
+    this.coopTargetUid.fill(0);
+    this.coopAge.fill(0);
+    this.mutCount.fill(0);
+    this.mutFlash.fill(0);
     this.eggTimer.fill(0);
     this.isGamete.fill(0);
     this.flash.fill(0);
@@ -209,6 +237,19 @@ export class PixelLifeEngine {
     this.birthsTotal = 0;
     this.deathsTotal = 0;
     this.fertilizationsTotal = 0;
+    this.launchesTotal = 0;
+    this.mutationsTotal = 0;
+    this.coopEventsTotal = 0;
+    this.competeEventsTotal = 0;
+  }
+
+  // Effective inertial mass per cell type (used for Newton's 2nd/3rd law & momentum-conserving catapult launches!)
+  getCellMass(i) {
+    const t = this.type[i];
+    if (t === T_ARMOR) return 1.65;
+    if (t === T_PUMP) return 1.30;
+    if (t === T_SPORE || t === T_STEM) return 0.85;
+    return 1.0;
   }
 
   seedRandomSoup(count = 560) {
@@ -278,6 +319,7 @@ export class PixelLifeEngine {
     this.gAsym[i] = (Math.random() - 0.5) * 0.62;
     this.gBudSize[i] = 2 + ((Math.random() * 2) | 0);
     this.gReproMode[i] = (Math.random() * 4) | 0; // All 4 reproduction strategies start in the soup and compete!
+    this.gBondKind[i] = (Math.random() * 4) | 0;  // All 4 functional bond genes compete: Struct/Muscle/Catapult/Axon!
     this.gSense[i] = Math.random();
     this.gHueShift[i] = (Math.random() - 0.5) * 32;
     this.eggTimer[i] = 0;
@@ -367,6 +409,7 @@ export class PixelLifeEngine {
       this.gAsym[ni] = this.gAsym[oi];
       this.gBudSize[ni] = this.gBudSize[oi];
       this.gReproMode[ni] = this.gReproMode[oi];
+      this.gBondKind[ni] = this.gBondKind[oi];
       this.gSense[ni] = this.gSense[oi];
       this.eggTimer[ni] = 0;
       this.isGamete[ni] = 0;
@@ -386,7 +429,7 @@ export class PixelLifeEngine {
       for (let b = 0; b < MAX_BONDS; b++) {
         const peer = this.bondPeer[base + b];
         if (peer >= 0 && peer > oi && map.has(peer)) {
-          this._addBond(ni, map.get(peer));
+          this._addBond(ni, map.get(peer), this.bondKind[base + b]);
         }
       }
     }
@@ -406,13 +449,20 @@ export class PixelLifeEngine {
     this.fangMode[i] = 0;
     this.fangClamp[i] = -1;
     this.fangClampUid[i] = 0;
+    this.coopTarget[i] = -1;
+    this.coopTargetUid[i] = 0;
+    this.coopAge[i] = 0;
+    this.mutCount[i] = 0;
+    this.mutFlash[i] = 0;
     this.eggTimer[i] = 0;
     this.isGamete[i] = 0;
+    this.launchBoost[i] = 0;
     const base = i * MAX_BONDS;
-    this.bondPeer[base] = -1;
-    this.bondPeer[base + 1] = -1;
-    this.bondPeer[base + 2] = -1;
-    this.bondPeer[base + 3] = -1;
+    for (let k = 0; k < MAX_BONDS; k++) {
+      this.bondPeer[base + k] = -1;
+      this.bondKind[base + k] = 0;
+      this.bondCharge[base + k] = 0;
+    }
     this.aliveCount++;
     return i;
   }
@@ -435,8 +485,12 @@ export class PixelLifeEngine {
     this.leechTargetUid[i] = 0;
     this.fangClamp[i] = -1;
     this.fangClampUid[i] = 0;
+    this.coopTarget[i] = -1;
+    this.coopTargetUid[i] = 0;
+    this.coopAge[i] = 0;
     this.eggTimer[i] = 0;
     this.isGamete[i] = 0;
+    this.launchBoost[i] = 0;
 
     const residual = 0.42 + Math.max(0, this.energy[i]) * 0.80;
     this.fields.addNutrient(this.x[i], this.y[i], residual);
@@ -457,7 +511,40 @@ export class PixelLifeEngine {
     );
   }
 
-  _addBond(a, b) {
+  _inferBondKind(a, b) {
+    const ta = this.type[a];
+    const tb = this.type[b];
+    const ka = this.gBondKind[a];
+    const kb = this.gBondKind[b];
+
+    // Cell wall-to-wall seals stay solid structural collagen
+    if (ta === T_ARMOR && tb === T_ARMOR) return BOND_STRUCT;
+
+    // Neural wiring naturally specializes into high-speed bioelectric Axons
+    if ((ta === T_NEURON || tb === T_NEURON) && (ta === T_SENSOR || tb === T_SENSOR || (ta === T_NEURON && tb === T_NEURON) || ka === BOND_AXON || kb === BOND_AXON)) {
+      return BOND_AXON;
+    }
+
+    // Motor interfaces naturally form contractile Muscle fibers (unless evolved as catapult spring!)
+    if ((ta === T_MOTOR || tb === T_MOTOR) && ka !== BOND_SPRING && kb !== BOND_SPRING) {
+      return BOND_MUSCLE;
+    }
+
+    // Evolvable elastic catapult launchers (especially potent on Fang, Venom, Spore, Motor, or spring lineages!)
+    if (ka === BOND_SPRING || kb === BOND_SPRING) {
+      if (ta === T_FANG || tb === T_FANG || ta === T_VENOM || tb === T_VENOM || ta === T_SPORE || tb === T_SPORE || ta === T_MOTOR || tb === T_MOTOR || (ka === BOND_SPRING && kb === BOND_SPRING)) {
+        return BOND_SPRING;
+      }
+    }
+
+    if (ka === BOND_MUSCLE || kb === BOND_MUSCLE) return BOND_MUSCLE;
+    if (ka === BOND_AXON || kb === BOND_AXON) {
+      if (ta === T_NEURON || tb === T_NEURON || ta === T_SENSOR || tb === T_SENSOR) return BOND_AXON;
+    }
+    return BOND_STRUCT;
+  }
+
+  _addBond(a, b, forcedKind = -1) {
     if (a === b) return false;
     if (this.bondCount[a] >= this.gValence[a] || this.bondCount[b] >= this.gValence[b]) return false;
     if (this.bondCount[a] >= MAX_BONDS || this.bondCount[b] >= MAX_BONDS) return false;
@@ -471,8 +558,13 @@ export class PixelLifeEngine {
       if (slotB < 0 && this.bondPeer[baseB + k] < 0) slotB = k;
     }
     if (slotA < 0 || slotB < 0) return false;
+    const kind = forcedKind >= 0 ? (forcedKind & 3) : this._inferBondKind(a, b);
     this.bondPeer[baseA + slotA] = b;
     this.bondPeer[baseB + slotB] = a;
+    this.bondKind[baseA + slotA] = kind;
+    this.bondKind[baseB + slotB] = kind;
+    this.bondCharge[baseA + slotA] = 0;
+    this.bondCharge[baseB + slotB] = 0;
     this.bondCount[a]++;
     this.bondCount[b]++;
     this.bondTotal++;
@@ -493,11 +585,23 @@ export class PixelLifeEngine {
     for (let k = 0; k < MAX_BONDS; k++) {
       if (this.bondPeer[base + k] === peer) {
         this.bondPeer[base + k] = -1;
+        this.bondKind[base + k] = 0;
+        this.bondCharge[base + k] = 0;
         this.bondCount[owner]--;
         return true;
       }
     }
     return false;
+  }
+
+  _setPeerBondCharge(owner, peer, val) {
+    const base = owner * MAX_BONDS;
+    for (let k = 0; k < MAX_BONDS; k++) {
+      if (this.bondPeer[base + k] === peer) {
+        this.bondCharge[base + k] = val;
+        return;
+      }
+    }
   }
 
   // Stem-Cell Asymmetric Differentiation + Visible Umbilical Embryo Assembly!
@@ -558,15 +662,18 @@ export class PixelLifeEngine {
     this.expTurn[child] = (Math.random() - 0.5) * 0.5;
     this.policyIters[child] = (this.policyIters[parent] * 0.5) | 0;
 
-    // Copy & mutate 4-slot organ genome
+    // Copy & mutate 4-slot organ genome (track major macro-evolutionary mutations!)
     const mut = this.config.mutationRate;
     const mutStd = mut * 0.42;
+    let majorMut = 0;
     for (let s = 0; s < SLOTS; s++) {
       const pIdx = parent * SLOTS + s;
       const cIdx = child * SLOTS + s;
       let t = this.gType[pIdx];
       if (Math.random() < mut * 0.34) {
-        t = 1 + ((Math.random() * (NUM_TYPES - 1)) | 0);
+        const nt = 1 + ((Math.random() * (NUM_TYPES - 1)) | 0);
+        if (nt !== t) majorMut++;
+        t = nt;
       }
       this.gType[cIdx] = t;
 
@@ -598,10 +705,32 @@ export class PixelLifeEngine {
     if (Math.random() < mut * 0.35) budS = Math.max(2, Math.min(4, budS + (Math.random() < 0.5 ? -1 : 1)));
     this.gBudSize[child] = budS;
 
-    // Reproduction strategy itself evolves via mutation!
+    // Reproduction strategy & mechanical bond kind evolve via mutation!
     let rMode = this.gReproMode[parent];
-    if (Math.random() < mut * 0.14) rMode = (Math.random() * 4) | 0;
+    if (Math.random() < mut * 0.14) {
+      const nr = (Math.random() * 4) | 0;
+      if (nr !== rMode) majorMut++;
+      rMode = nr;
+    }
     this.gReproMode[child] = rMode;
+
+    let bKind = this.gBondKind[parent];
+    if (Math.random() < mut * 0.16) {
+      const nb = (Math.random() * 4) | 0;
+      if (nb !== bKind) majorMut++;
+      bKind = nb;
+    }
+    this.gBondKind[child] = bKind;
+
+    this.mutCount[child] = Math.min(65000, this.mutCount[parent] + majorMut);
+    if (majorMut > 0) {
+      this.mutationsTotal += majorMut;
+      this.mutFlash[child] = 1.0;
+      // Significant multi-trait mutation can speciate into a distinct competing/cooperating daughter lineage!
+      if (majorMut >= 2 && (pType === T_SPORE || this.bondCount[parent] === 0)) {
+        this.lineage[child] = this.nextLineageId++;
+      }
+    }
 
     let sense = this.gSense[parent];
     if (Math.random() < mut * 0.5) sense = Math.max(0, Math.min(1, sense + (Math.random() - 0.5) * 0.26));
@@ -641,7 +770,7 @@ export class PixelLifeEngine {
 
       if (mode === REPRO_VIVIPAROUS) {
         // 0) 胎生: Attached Stem embryo visibly grows cell-by-cell on umbilical cord!
-        if (this._addBond(parent, child)) {
+        if (this._addBond(parent, child, BOND_STRUCT)) {
           this.umbilicalParent[child] = parent;
         }
       } else if (mode === REPRO_OVIPAROUS) {
@@ -761,6 +890,7 @@ export class PixelLifeEngine {
     this.gAsym[child] = this.gAsym[parent];
     this.gBudSize[child] = this.gBudSize[parent];
     this.gReproMode[child] = this.gReproMode[parent];
+    this.gBondKind[child] = this.gBondKind[parent];
     this.gSense[child] = this.gSense[parent];
     this.gHueShift[child] = this.gHueShift[parent];
     this.gSynGain[child] = this.gSynGain[parent];
@@ -816,6 +946,7 @@ export class PixelLifeEngine {
     if (Math.random() < 0.5) this.gAsym[a] = this.gAsym[b];
     if (Math.random() < 0.5) this.gBudSize[a] = this.gBudSize[b];
     if (Math.random() < 0.5) this.gReproMode[a] = this.gReproMode[b];
+    if (Math.random() < 0.5) this.gBondKind[a] = this.gBondKind[b];
     this.gSense[a] = 0.5 * (this.gSense[a] + this.gSense[b]);
     this.gHueShift[a] = 0.5 * (this.gHueShift[a] + this.gHueShift[b]);
 
@@ -825,6 +956,9 @@ export class PixelLifeEngine {
     if (Math.random() < 0.5) this.gSynTurn[a] = this.gSynTurn[b];
     if (Math.random() < 0.5) this.gSynBias[a] = this.gSynBias[b];
     this.gLearnRate[a] = 0.5 * (this.gLearnRate[a] + this.gLearnRate[b]);
+    this.mutCount[a] = Math.min(65000, Math.max(this.mutCount[a], this.mutCount[b]) + 1);
+    this.mutFlash[a] = 1.0;
+    this.mutationsTotal++;
     this.policyIters[a] = Math.max(this.policyIters[a], this.policyIters[b]);
 
     // Cleanly absorb gamete b into zygote a (no residual nutrient leak)
@@ -1013,6 +1147,36 @@ export class PixelLifeEngine {
                       this.leechTarget[i] = j;
                       this.leechTargetUid[i] = this.uid[j];
                       this.leechAge[i] = 0;
+                      this.competeEventsTotal++;
+                    }
+
+                    // Inter-Organism Cooperative Mutualism (异族互补合作共生!)
+                    if (
+                      i < j &&
+                      !iDormant &&
+                      !jDormant &&
+                      linI !== this.lineage[j] &&
+                      d2 < 17.64 &&
+                      this.coopTarget[i] < 0 &&
+                      this.coopTarget[j] < 0 &&
+                      !this._areBonded(i, j) &&
+                      this.bondCount[i] >= 1 &&
+                      this.bondCount[j] >= 1
+                    ) {
+                      const avgKin = 0.5 * (this.gKinBias[i] + this.gKinBias[j]);
+                      const iPred = ti === T_FANG || ti === T_LEECH || ti === T_VENOM;
+                      const jPred = tj === T_FANG || tj === T_LEECH || tj === T_VENOM;
+                      const complementary = ti !== tj && !iPred && !jPred && (
+                        ti === T_PHOTO || tj === T_PHOTO || ti === T_PUMP || tj === T_PUMP ||
+                        ti === T_ARMOR || tj === T_ARMOR || ti === T_SENSOR || tj === T_SENSOR ||
+                        ti === T_NEURON || tj === T_NEURON
+                      );
+                      if (complementary && avgKin < 0.62 && Math.random() < (0.66 - avgKin) * 0.22) {
+                        this.coopTarget[i] = j;
+                        this.coopTargetUid[i] = this.uid[j];
+                        this.coopAge[i] = 0;
+                        this.coopEventsTotal++;
+                      }
                     }
 
                     // Switchable Fang (eggshells have 90% resistance!)
@@ -1058,11 +1222,13 @@ export class PixelLifeEngine {
                     // Soft Digest Contact (eggshells resist digestion!)
                     if (isDigest && !jDormant && d2 < rBite2 && linI !== this.lineage[j] && !this._areBonded(i, j)) {
                       const def = tj === T_ARMOR ? 0.94 : Math.min(0.84, this.neighborShield[j] * 0.44);
-                      const dmg = 1.45 * dt * (1 - def);
+                      const kineticMult = this.launchBoost[i] > 0 ? 2.4 : 1.0; // Catapult-launched Fang dart deals ballistic impact!
+                      const dmg = 1.45 * kineticMult * dt * (1 - def);
                       const eaten = Math.min(this.energy[j], dmg);
                       if (eaten > 0) {
                         this.energy[j] -= eaten;
                         this.energy[i] = Math.min(2.4, this.energy[i] + eaten * 0.90);
+                        this.competeEventsTotal++;
                         this.flash[i] = Math.max(this.flash[i], 0.45);
                         this.flash[j] = Math.max(this.flash[j], 0.55);
                       }
@@ -1083,7 +1249,13 @@ export class PixelLifeEngine {
       this._fertilizeGametes(toFertilize[k], toFertilize[k + 1]);
     }
 
-    // 4. Bonded Springs, Umbilical Assembly, Pump Transport, Wall Buffering & Neural Conduction
+    // Decay localized catapult recoil visual bursts
+    for (let p = this.launchPops.length - 1; p >= 0; p--) {
+      this.launchPops[p].life--;
+      if (this.launchPops[p].life <= 0) this.launchPops.splice(p, 1);
+    }
+
+    // 4. Functional Bonds: Structural Collagen, Contractile Muscle, Momentum Catapult Launcher & High-Speed Axon
     const baseShare = this.config.energyShare * 2.25 * dt;
     const kSpring = 26.5;
     const kDamp = 3.4;
@@ -1097,12 +1269,14 @@ export class PixelLifeEngine {
         const j = this.bondPeer[base + b];
         if (j < 0 || j <= i) continue;
 
+        const kind = this.bondKind[base + b];
         const dx = this.x[j] - this.x[i];
         const dy = this.y[j] - this.y[i];
         const d = Math.sqrt(dx * dx + dy * dy) + 1e-6;
         const rest = 0.5 * (this.gBondLen[i] + this.gBondLen[j]);
+        const breakMult = kind === BOND_AXON ? 3.15 : 2.65;
 
-        if (d > rest * 2.65) {
+        if (d > rest * breakMult) {
           this._removeBond(i, j);
           continue;
         }
@@ -1122,12 +1296,82 @@ export class PixelLifeEngine {
 
         const ux = dx / d;
         const uy = dy / d;
-        const fSpring = (d - rest) * kSpring;
+        const tj = this.type[j];
+
+        // --- Bond-Kind Specific Biomechanics ---
+        let effRest = rest;
+        let effK = kSpring;
+
+        if (kind === BOND_MUSCLE) {
+          // Contractile Muscle Fiber: driven by local neural/sensory signal or gentle myogenic wave!
+          const sigAvg = 0.5 * (this.sigA[i] + this.sigA[j]);
+          const myo = Math.sin(this.tick * 0.16 + (i * 0.37 + j * 0.53)) * 0.46;
+          const drive = Math.max(-1, Math.min(1, Math.abs(sigAvg) > 0.12 ? sigAvg * 1.15 : myo));
+          effRest = rest * (1 - 0.34 * drive);
+          effK = kSpring * 1.48;
+          this.bondCharge[base + b] = drive;
+          this._setPeerBondCharge(j, i, drive);
+          const workCost = 0.010 * Math.abs(drive) * dt;
+          if (this.energy[i] > 0.25) this.energy[i] -= workCost;
+          if (this.energy[j] > 0.25) this.energy[j] -= workCost;
+        } else if (kind === BOND_SPRING && !jIsEmbryoOfI && !iIsEmbryoOfJ) {
+          // Elastic Catapult Launcher: stores metabolic energy as coiled spring compression, then SNAPS conserving momentum!
+          let ch = this.bondCharge[base + b];
+          if (ch < 1.0 && this.energy[i] > 0.40 && this.energy[j] > 0.40) {
+            const add = 0.095 * dt;
+            ch = Math.min(1.0, ch + add);
+            this.energy[i] -= add * 0.16;
+            this.energy[j] -= add * 0.16;
+          }
+          this.bondCharge[base + b] = ch;
+          this._setPeerBondCharge(j, i, ch);
+          effRest = rest * (1 - 0.34 * ch);
+          effK = kSpring * (1.2 + ch * 1.1);
+
+          // Strict local launch trigger: neural fire, direct foreign touch, or full elastic pressure on projectile organs!
+          const neuralFire = (this.sigA[i] > 0.30 || this.sigA[j] > 0.30);
+          const touchFire = (this._touchForeign[i] === 1 || this._touchForeign[j] === 1);
+          const isProjectilePair = (ti === T_FANG || tj === T_FANG || ti === T_VENOM || tj === T_VENOM || ti === T_SPORE || tj === T_SPORE);
+          const autoFire = ch >= 0.99 && isProjectilePair && (this.bondCount[i] === 1 || this.bondCount[j] === 1);
+
+          if (ch >= 0.68 && (neuralFire || touchFire || autoFire)) {
+            // EXACT CONSERVATION OF MOMENTUM: m_i * dv_i + m_j * dv_j = 0!
+            const mi = this.getCellMass(i);
+            const mj = this.getCellMass(j);
+            const impulse = 7.4 + 5.8 * ch;
+            this.vx[i] -= (impulse / mi) * ux;
+            this.vy[i] -= (impulse / mi) * uy;
+            this.vx[j] += (impulse / mj) * ux;
+            this.vy[j] += (impulse / mj) * uy;
+            this.launchBoost[i] = 14;
+            this.launchBoost[j] = 14;
+            this.flash[i] = 0.72;
+            this.flash[j] = 0.72;
+            this.launchesTotal++;
+            if (this.launchPops.length < 48) {
+              this.launchPops.push({
+                x: 0.5 * (this.x[i] + this.x[j]),
+                y: 0.5 * (this.y[i] + this.y[j]),
+                ux,
+                uy,
+                life: 10,
+              });
+            }
+            this._removeBond(i, j);
+            continue;
+          }
+        } else if (kind === BOND_AXON) {
+          effRest = rest * 1.16;
+          effK = kSpring * 0.65;
+        }
+
+        const fSpring = (d - effRest) * effK;
         const rvx = this.vx[j] - this.vx[i];
         const rvy = this.vy[j] - this.vy[i];
         const fx = ux * fSpring + rvx * kDamp;
         const fy = uy * fSpring + rvy * kDamp;
 
+        // Equal & opposite internal bond force (Newton's 3rd Law -> exact momentum conservation!)
         this.fx[i] += fx;
         this.fy[i] += fy;
         this.fx[j] -= fx;
@@ -1138,7 +1382,6 @@ export class PixelLifeEngine {
         this._bodyDirX[j] -= ux;
         this._bodyDirY[j] -= uy;
 
-        const tj = this.type[j];
         if (tj === T_ARMOR) this.neighborShield[i] += 1.0;
         if (ti === T_ARMOR) this.neighborShield[j] += 1.0;
         if (ti !== tj) {
@@ -1162,25 +1405,81 @@ export class PixelLifeEngine {
         this.energy[i] -= dE;
         this.energy[j] += dE;
 
-        // Bioelectric Signal Conduction: ONLY Sensor & Neuron originate/relay neural signals!
-        if (ti === T_SENSOR || ti === T_NEURON) {
-          this._inA[j] += this.sigA[i];
-          this._inX[j] += this.sigX[i];
-          this._inY[j] += this.sigY[i];
+        // Bioelectric Signal Conduction: Axons boost neural conduction by 2.2x and bridge across organs!
+        const axonGain = kind === BOND_AXON ? 2.2 : 1.0;
+        if (ti === T_SENSOR || ti === T_NEURON || (kind === BOND_AXON && Math.abs(this.sigA[i]) > 0.15)) {
+          const g = (ti === T_SENSOR || ti === T_NEURON) ? axonGain : 0.65;
+          this._inA[j] += this.sigA[i] * g;
+          this._inX[j] += this.sigX[i] * g;
+          this._inY[j] += this.sigY[i] * g;
           this._inN[j]++;
         }
-        if (tj === T_SENSOR || tj === T_NEURON) {
-          this._inA[i] += this.sigA[j];
-          this._inX[i] += this.sigX[j];
-          this._inY[i] += this.sigY[j];
+        if (tj === T_SENSOR || tj === T_NEURON || (kind === BOND_AXON && Math.abs(this.sigA[j]) > 0.15)) {
+          const g = (tj === T_SENSOR || tj === T_NEURON) ? axonGain : 0.65;
+          this._inA[i] += this.sigA[j] * g;
+          this._inX[i] += this.sigX[j] * g;
+          this._inY[i] += this.sigY[j] * g;
           this._inN[i]++;
         }
       }
     }
 
-    // 4b. Active Leech Siphons & Switchable Fang Clamps
+    // 4b. Active Leech Siphons, Cooperative Mutualism Bridges & Switchable Fang Clamps
     for (let i = 0; i < MAX_CELLS; i++) {
       if (!this.alive[i]) continue;
+
+      if (this.mutFlash[i] > 0) {
+        this.mutFlash[i] = Math.max(0, this.mutFlash[i] - 0.075);
+      }
+
+      // Active Inter-Organism Cooperative Symbiosis (strictly uid-verified & short-range!)
+      if (this.coopTarget[i] >= 0) {
+        const partner = this.coopTarget[i];
+        if (!this.alive[partner] || this.uid[partner] !== this.coopTargetUid[i] || this.lineage[partner] === this.lineage[i]) {
+          this.coopTarget[i] = -1;
+          this.coopTargetUid[i] = 0;
+          this.coopAge[i] = 0;
+        } else {
+          const dx = this.x[partner] - this.x[i];
+          const dy = this.y[partner] - this.y[i];
+          const d = Math.sqrt(dx * dx + dy * dy) + 1e-6;
+          if (d > 6.8 || this._areBonded(i, partner)) {
+            this.coopTarget[i] = -1;
+            this.coopTargetUid[i] = 0;
+            this.coopAge[i] = 0;
+          } else {
+            if (this.coopAge[i] < 65000) this.coopAge[i]++;
+            const ux = dx / d;
+            const uy = dy / d;
+            const fCoop = (d - 3.0) * 6.5;
+            this.fx[i] += ux * fCoop;
+            this.fy[i] += uy * fCoop;
+            this.fx[partner] -= ux * fCoop;
+            this.fy[partner] -= uy * fCoop;
+
+            const eDiff = this.energy[i] - this.energy[partner];
+            if (Math.abs(eDiff) > 0.14) {
+              const flow = eDiff * 0.24 * dt;
+              this.energy[i] -= flow;
+              this.energy[partner] += flow;
+            }
+            if (this.type[partner] === T_ARMOR) this.neighborShield[i] += 0.65;
+            if (this.type[i] === T_ARMOR) this.neighborShield[partner] += 0.65;
+            if (this.type[i] === T_SENSOR || this.type[i] === T_NEURON) {
+              this._inA[partner] += this.sigA[i] * 0.55;
+              this._inX[partner] += this.sigX[i] * 0.55;
+              this._inY[partner] += this.sigY[i] * 0.55;
+              this._inN[partner]++;
+            }
+            if (this.type[partner] === T_SENSOR || this.type[partner] === T_NEURON) {
+              this._inA[i] += this.sigA[partner] * 0.55;
+              this._inX[i] += this.sigX[partner] * 0.55;
+              this._inY[i] += this.sigY[partner] * 0.55;
+              this._inN[i]++;
+            }
+          }
+        }
+      }
 
       if (this.type[i] === T_LEECH && this.leechTarget[i] >= 0) {
         const tgt = this.leechTarget[i];
@@ -1401,11 +1700,16 @@ export class PixelLifeEngine {
       if (this.y[i] < wallMargin) this.fy[i] += (wallMargin - this.y[i]) * 4.5;
       else if (this.y[i] > H - wallMargin) this.fy[i] -= (this.y[i] - (H - wallMargin)) * 4.5;
 
-      let vx = (this.vx[i] + this.fx[i] * dt) * drag;
-      let vy = (this.vy[i] + this.fy[i] * dt) * drag;
+      const invMass = 1 / this.getCellMass(i);
+      const isLaunched = this.launchBoost[i] > 0;
+      if (isLaunched) this.launchBoost[i]--;
+      const effDrag = isLaunched ? 0.945 : drag;
+      const effMaxSpd = isLaunched ? 15.0 : maxSpeed;
+      let vx = (this.vx[i] + this.fx[i] * invMass * dt) * effDrag;
+      let vy = (this.vy[i] + this.fy[i] * invMass * dt) * effDrag;
       const spd2 = vx * vx + vy * vy;
-      if (spd2 > maxSpeed * maxSpeed) {
-        const s = maxSpeed / Math.sqrt(spd2);
+      if (spd2 > effMaxSpd * effMaxSpd) {
+        const s = effMaxSpd / Math.sqrt(spd2);
         vx *= s;
         vy *= s;
       }
@@ -1614,6 +1918,7 @@ export class PixelLifeEngine {
     const gAsym = new Float32Array(n);
     const gBudSize = new Uint8Array(n);
     const gReproMode = new Uint8Array(n);
+    const gBondKind = new Uint8Array(n);
     const gSense = new Float32Array(n);
     const gHueShift = new Float32Array(n);
     const eggTimer = new Uint16Array(n);
@@ -1630,6 +1935,8 @@ export class PixelLifeEngine {
     const lch = new Int32Array(n);
 
     const bonds = [];
+    const bondKinds = [];
+    const bondCharges = [];
 
     for (let k = 0; k < n; k++) {
       const oi = aliveIds[k];
@@ -1659,6 +1966,7 @@ export class PixelLifeEngine {
       gAsym[k] = this.gAsym[oi];
       gBudSize[k] = this.gBudSize[oi];
       gReproMode[k] = this.gReproMode[oi];
+      gBondKind[k] = this.gBondKind[oi];
       gSense[k] = this.gSense[oi];
       gHueShift[k] = this.gHueShift[oi];
       eggTimer[k] = this.eggTimer[oi];
@@ -1681,7 +1989,11 @@ export class PixelLifeEngine {
         const peer = this.bondPeer[base + b];
         if (peer >= 0 && peer > oi && this.alive[peer]) {
           const np = oldToNew[peer];
-          if (np >= 0) bonds.push(k, np);
+          if (np >= 0) {
+            bonds.push(k, np);
+            bondKinds.push(this.bondKind[base + b]);
+            bondCharges.push(this.bondCharge[base + b]);
+          }
         }
       }
     }
@@ -1698,12 +2010,18 @@ export class PixelLifeEngine {
       birthsTotal: this.birthsTotal,
       deathsTotal: this.deathsTotal,
       fertilizationsTotal: this.fertilizationsTotal,
+      launchesTotal: this.launchesTotal,
+      mutationsTotal: this.mutationsTotal,
+      coopEventsTotal: this.coopEventsTotal,
+      competeEventsTotal: this.competeEventsTotal,
       count: n,
       x, y, vx, vy, energy, age, maxAge, lineage, generation, slot, type,
       gType, gAdhesion, gDiffProb,
-      gValence, gBondLen, gKinBias, gAsym, gBudSize, gReproMode, gSense, gHueShift,
+      gValence, gBondLen, gKinBias, gAsym, gBudSize, gReproMode, gBondKind, gSense, gHueShift,
       gSynGain, gSynMem, gSynTurn, gSynBias, gLearnRate, mem, pi, umb, lch, eggTimer, isGamete,
       bonds: new Int32Array(bonds),
+      bondKinds: new Uint8Array(bondKinds),
+      bondCharges: new Float32Array(bondCharges),
       fields: this.fields.exportState(),
     };
   }
@@ -1723,6 +2041,10 @@ export class PixelLifeEngine {
     this.birthsTotal = snap.birthsTotal || 0;
     this.deathsTotal = snap.deathsTotal || 0;
     this.fertilizationsTotal = snap.fertilizationsTotal || 0;
+    this.launchesTotal = snap.launchesTotal || 0;
+    this.mutationsTotal = snap.mutationsTotal || 0;
+    this.coopEventsTotal = snap.coopEventsTotal || 0;
+    this.competeEventsTotal = snap.competeEventsTotal || 0;
 
     if (snap.fields) {
       this.fields.importState(snap.fields);
@@ -1776,6 +2098,7 @@ export class PixelLifeEngine {
       this.gAsym[i] = snap.gAsym[k];
       this.gBudSize[i] = snap.gBudSize ? snap.gBudSize[k] : 2;
       this.gReproMode[i] = snap.gReproMode ? (snap.gReproMode[k] % 4) : 0;
+      this.gBondKind[i] = snap.gBondKind ? (snap.gBondKind[k] % 4) : 0;
       this.gSense[i] = snap.gSense ? snap.gSense[k] : 0.5;
       this.gHueShift[i] = snap.gHueShift ? snap.gHueShift[k] : 0;
       this.eggTimer[i] = snap.eggTimer ? snap.eggTimer[k] : 0;
@@ -1807,12 +2130,20 @@ export class PixelLifeEngine {
     }
 
     const bonds = snap.bonds;
+    const bKinds = snap.bondKinds;
+    const bCharges = snap.bondCharges;
     if (bonds && bonds.length >= 2) {
-      for (let b = 0; b < bonds.length - 1; b += 2) {
+      let bi = 0;
+      for (let b = 0; b < bonds.length - 1; b += 2, bi++) {
         const a = bonds[b];
         const c = bonds[b + 1];
         if (a >= 0 && a < n && c >= 0 && c < n) {
-          this._addBond(mapped[a], mapped[c]);
+          const fk = bKinds && bi < bKinds.length ? bKinds[bi] : -1;
+          if (this._addBond(mapped[a], mapped[c], fk) && bCharges && bi < bCharges.length) {
+            const ch = bCharges[bi];
+            this._setPeerBondCharge(mapped[a], mapped[c], ch);
+            this._setPeerBondCharge(mapped[c], mapped[a], ch);
+          }
         }
       }
     }

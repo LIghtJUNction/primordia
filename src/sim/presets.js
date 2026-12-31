@@ -121,6 +121,13 @@ export const REPRO_MODES = [
   { id: 'sexual',     idx: 3, name: '有性', en: 'Sexual',     color: '#A78BFA', desc: '释放游动配子，与异族配子融合受精并发生基因交叉重组' },
 ];
 
+export const BOND_KINDS = [
+  { id: 'struct', idx: 0, name: '结构', en: 'Collagen', color: '#94A3B8', desc: '稳固结构韧带：维系细胞形态与能量扩散' },
+  { id: 'muscle', idx: 1, name: '肌肉', en: 'Muscle',   color: '#FF8A4C', desc: '主动收缩肌肉纤维：受神经或肌源节律驱动伸缩，驱动蠕动与摆尾' },
+  { id: 'spring', idx: 2, name: '弹射', en: 'Catapult', color: '#38BDF8', desc: '蓄能弹射器：蓄满弹性势能后瞬间断开，严格按动量守恒把两端高速发射' },
+  { id: 'axon',   idx: 3, name: '轴突', en: 'Axon',     color: '#C084FC', desc: '高速神经轴突：长距柔顺连接，2.2×强化生物电信号传导' },
+];
+
 export const ROLES = ATOM_TYPES;
 
 // Default 12x12 local short-range active-matter matrix M[actorType][targetType] in [-1, 1].

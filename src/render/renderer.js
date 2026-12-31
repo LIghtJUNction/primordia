@@ -2,7 +2,17 @@
 // Features: studio petri-dish boundary frame, 12-hue bioluminescence, color-tinted bonds,
 // live bioelectric neural sparks, visible umbilical embryo cords, and Retina organism microscope.
 
-import { MAX_BONDS, MAX_CELLS, T_FANG, T_LEECH, T_NEURON, T_SENSOR } from '../sim/engine.js?v=8.1';
+import {
+  BOND_AXON,
+  BOND_MUSCLE,
+  BOND_SPRING,
+  MAX_BONDS,
+  MAX_CELLS,
+  T_FANG,
+  T_LEECH,
+  T_NEURON,
+  T_SENSOR,
+} from '../sim/engine.js?v=9';
 
 export class PixelRenderer {
   constructor(canvas, engine) {
@@ -332,10 +342,14 @@ export class PixelRenderer {
       ctx.stroke();
     }
 
-    // 6. Color-Tinted Bond Filaments + Live Bioelectric Neural Sparks + Umbilical Cords
+    // 6. Functional Bond Filaments (Collagen, Contractile Muscle, Coiled Catapult Spring, High-Speed Axon, Umbilical)
     if (this.options.showBonds) {
       ctx.lineWidth = Math.max(1.1, Math.min(2.3, scale * 0.25));
       const buckets = Array.from({ length: 12 }, () => []);
+      const muscleRelaxed = [];
+      const muscleFlexed = [];
+      const springSegs = []; // [x1, y1, x2, y2, charge]
+      const axonSegs = [];
       const energyPulses = [];
       const neuralSparks = [];
       const umbilicalSegs = [];
@@ -364,9 +378,18 @@ export class PixelRenderer {
           const sxj = vpCX + (eng.x[j] - camX) * scale;
           const syj = vpCY + (eng.y[j] - camY) * scale;
           const isUmbilical = eng.umbilicalParent[i] === j || eng.umbilicalParent[j] === i;
+          const kind = eng.bondKind[base + b];
 
           if (isUmbilical) {
             umbilicalSegs.push(sxi, syi, sxj, syj);
+          } else if (kind === BOND_MUSCLE) {
+            const drv = eng.bondCharge[base + b];
+            if (drv > 0.20) muscleFlexed.push(sxi, syi, sxj, syj);
+            else muscleRelaxed.push(sxi, syi, sxj, syj);
+          } else if (kind === BOND_SPRING) {
+            springSegs.push(sxi, syi, sxj, syj, eng.bondCharge[base + b]);
+          } else if (kind === BOND_AXON) {
+            axonSegs.push(sxi, syi, sxj, syj);
           } else {
             segs.push(sxi, syi, sxj, syj);
           }
@@ -374,7 +397,12 @@ export class PixelRenderer {
           // Subtle micro-pulses ONLY when zoomed in close (prevents zoomed-out flickering noise!)
           const tj = eng.type[j];
           if (scale >= 4.2) {
-            if ((ti === T_SENSOR || ti === T_NEURON) && Math.abs(eng.sigA[i]) > 0.35) {
+            if (kind === BOND_AXON && (Math.abs(eng.sigA[i]) > 0.18 || Math.abs(eng.sigA[j]) > 0.18)) {
+              neuralSparks.push(
+                sxi + (sxj - sxi) * neuralPhase,
+                syi + (syj - syi) * neuralPhase
+              );
+            } else if ((ti === T_SENSOR || ti === T_NEURON) && Math.abs(eng.sigA[i]) > 0.35) {
               neuralSparks.push(
                 sxi + (sxj - sxi) * neuralPhase,
                 syi + (syj - syi) * neuralPhase
@@ -408,6 +436,110 @@ export class PixelRenderer {
         ctx.stroke();
       }
 
+      // Contractile Muscle Fibers (warm coral-amber, visibly thicker when flexed!)
+      if (muscleRelaxed.length > 0) {
+        ctx.strokeStyle = lightMode ? 'rgba(234, 88, 12, 0.72)' : 'rgba(255, 138, 76, 0.74)';
+        ctx.lineWidth = Math.max(1.5, Math.min(2.8, scale * 0.32));
+        ctx.beginPath();
+        for (let k = 0; k < muscleRelaxed.length; k += 4) {
+          ctx.moveTo(muscleRelaxed[k], muscleRelaxed[k + 1]);
+          ctx.lineTo(muscleRelaxed[k + 2], muscleRelaxed[k + 3]);
+        }
+        ctx.stroke();
+      }
+      if (muscleFlexed.length > 0) {
+        ctx.strokeStyle = lightMode ? 'rgba(220, 38, 38, 0.88)' : 'rgba(255, 174, 82, 0.94)';
+        ctx.lineWidth = Math.max(2.1, Math.min(3.8, scale * 0.44));
+        ctx.beginPath();
+        for (let k = 0; k < muscleFlexed.length; k += 4) {
+          ctx.moveTo(muscleFlexed[k], muscleFlexed[k + 1]);
+          ctx.lineTo(muscleFlexed[k + 2], muscleFlexed[k + 3]);
+        }
+        ctx.stroke();
+      }
+
+      // High-Speed Bioelectric Axons (sleek luminous violet neural wires)
+      if (axonSegs.length > 0) {
+        ctx.strokeStyle = lightMode ? 'rgba(147, 51, 234, 0.78)' : 'rgba(192, 132, 252, 0.82)';
+        ctx.lineWidth = Math.max(1.1, Math.min(2.1, scale * 0.23));
+        ctx.beginPath();
+        for (let k = 0; k < axonSegs.length; k += 4) {
+          ctx.moveTo(axonSegs[k], axonSegs[k + 1]);
+          ctx.lineTo(axonSegs[k + 2], axonSegs[k + 3]);
+        }
+        ctx.stroke();
+      }
+
+      // Elastic Catapult Launchers (electric cyan -> charged gold coiled zig-zag spring!)
+      if (springSegs.length > 0) {
+        const useCoil = scale >= 2.8;
+        ctx.lineWidth = Math.max(1.2, Math.min(2.3, scale * 0.25));
+        for (let k = 0; k < springSegs.length; k += 5) {
+          const x1 = springSegs[k], y1 = springSegs[k + 1];
+          const x2 = springSegs[k + 2], y2 = springSegs[k + 3];
+          const ch = springSegs[k + 4];
+          ctx.strokeStyle = ch > 0.58
+            ? (lightMode ? 'rgba(217, 119, 6, 0.94)' : 'rgba(253, 224, 71, 0.95)')
+            : (lightMode ? 'rgba(2, 132, 199, 0.82)' : 'rgba(56, 189, 248, 0.86)');
+          ctx.beginPath();
+          if (useCoil) {
+            const dx = x2 - x1;
+            const dy = y2 - y1;
+            const len = Math.hypot(dx, dy);
+            if (len > 3) {
+              const amp = Math.min(3.4, scale * (0.28 + ch * 0.16));
+              const nx = (-dy / len) * amp;
+              const ny = (dx / len) * amp;
+              ctx.moveTo(x1, y1);
+              ctx.lineTo(x1 + dx * 0.25 + nx, y1 + dy * 0.25 + ny);
+              ctx.lineTo(x1 + dx * 0.50 - nx, y1 + dy * 0.50 - ny);
+              ctx.lineTo(x1 + dx * 0.75 + nx, y1 + dy * 0.75 + ny);
+              ctx.lineTo(x2, y2);
+            } else {
+              ctx.moveTo(x1, y1);
+              ctx.lineTo(x2, y2);
+            }
+          } else {
+            ctx.moveTo(x1, y1);
+            ctx.lineTo(x2, y2);
+          }
+          ctx.stroke();
+        }
+      }
+
+      // Localized Catapult Recoil Snap Chevrons (shows momentum launch bursting both ends apart!)
+      if (eng.launchPops && eng.launchPops.length > 0) {
+        ctx.lineWidth = Math.max(1.2, Math.min(2.2, scale * 0.26));
+        for (let p = 0; p < eng.launchPops.length; p++) {
+          const pop = eng.launchPops[p];
+          const sx = vpCX + (pop.x - camX) * scale;
+          const sy = vpCY + (pop.y - camY) * scale;
+          if (sx < -margin || sx > this.vpW + margin || sy < -margin || sy > this.vpH + margin) continue;
+          const prog = 1 - pop.life / 10;
+          const alpha = (1 - prog) * 0.85;
+          const sep = (0.8 + prog * 2.8) * scale;
+          const wing = Math.max(2.4, Math.min(6.0, scale * 0.55));
+          const ux = pop.ux, uy = pop.uy;
+          const nx = -uy * wing, ny = ux * wing;
+          ctx.strokeStyle = lightMode
+            ? `rgba(217, 119, 6, ${alpha.toFixed(2)})`
+            : `rgba(253, 224, 71, ${alpha.toFixed(2)})`;
+          ctx.beginPath();
+          // Twin opposing recoil chevrons along +u and -u
+          const px1 = sx + ux * sep, py1 = sy + uy * sep;
+          ctx.moveTo(px1 - ux * wing * 0.7 + nx, py1 - uy * wing * 0.7 + ny);
+          ctx.lineTo(px1, py1);
+          ctx.lineTo(px1 - ux * wing * 0.7 - nx, py1 - uy * wing * 0.7 - ny);
+          const px2 = sx - ux * sep, py2 = sy - uy * sep;
+          ctx.moveTo(px2 + ux * wing * 0.7 + nx, py2 + uy * wing * 0.7 + ny);
+          ctx.lineTo(px2, py2);
+          ctx.lineTo(px2 + ux * wing * 0.7 - nx, py2 + uy * wing * 0.7 - ny);
+          ctx.stroke();
+        }
+      }
+
+      ctx.lineWidth = Math.max(1.1, Math.min(2.3, scale * 0.25));
+
       // Subtle refined umbilical assembly cords (steady, zero harsh flashing)
       if (umbilicalSegs.length > 0) {
         ctx.strokeStyle = lightMode ? 'rgba(219, 39, 119, 0.56)' : 'rgba(255, 133, 208, 0.58)';
@@ -438,6 +570,37 @@ export class PixelRenderer {
         for (let k = 0; k < neuralSparks.length; k += 2) {
           ctx.fillRect(neuralSparks[k] - hd, neuralSparks[k + 1] - hd, dotSz, dotSz);
         }
+      }
+
+      // --- Active Inter-Organism Cooperative Symbiosis Bridges (Emerald-Mint Mutualism ↔) ---
+      const coopSegs = [];
+      for (let i = 0; i < MAX_CELLS; i++) {
+        if (!eng.alive[i] || eng.coopTarget[i] < 0 || eng.coopAge[i] < 3) continue;
+        const pt = eng.coopTarget[i];
+        if (!eng.alive[pt] || eng.uid[pt] !== eng.coopTargetUid[i]) continue;
+        const dxw = eng.x[pt] - eng.x[i];
+        const dyw = eng.y[pt] - eng.y[i];
+        if (dxw * dxw + dyw * dyw > 52) continue;
+        const x1 = vpCX + (eng.x[i] - camX) * scale;
+        const y1 = vpCY + (eng.y[i] - camY) * scale;
+        const x2 = vpCX + (eng.x[pt] - camX) * scale;
+        const y2 = vpCY + (eng.y[pt] - camY) * scale;
+        if ((x1 < -margin && x2 < -margin) || (x1 > this.vpW + margin && x2 > this.vpW + margin) ||
+            (y1 < -margin && y2 < -margin) || (y1 > this.vpH + margin && y2 > this.vpH + margin)) continue;
+        coopSegs.push(x1, y1, x2, y2);
+      }
+
+      if (coopSegs.length > 0) {
+        ctx.strokeStyle = lightMode ? 'rgba(16, 185, 129, 0.78)' : 'rgba(52, 211, 153, 0.80)';
+        ctx.lineWidth = Math.max(1.2, Math.min(2.2, scale * 0.24));
+        ctx.setLineDash([2.5, 2.5]);
+        ctx.beginPath();
+        for (let k = 0; k < coopSegs.length; k += 4) {
+          ctx.moveTo(coopSegs[k], coopSegs[k + 1]);
+          ctx.lineTo(coopSegs[k + 2], coopSegs[k + 3]);
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
       }
 
       // --- Active Fang Mechanical Clamps (Parasitic one-way arrows are drawn cleanly AFTER cells!) ---
@@ -540,6 +703,18 @@ export class PixelRenderer {
             coreSize
           );
         }
+      }
+      // Subtle localized mutation/speciation ring when a major genetic mutation occurs!
+      if (eng.mutFlash[i] > 0.08) {
+        const mf = eng.mutFlash[i];
+        const mRad = pixelSize * (0.85 + (1 - mf) * 1.15);
+        ctx.strokeStyle = lightMode
+          ? `rgba(147, 51, 234, ${(mf * 0.75).toFixed(2)})`
+          : `rgba(216, 180, 254, ${(mf * 0.82).toFixed(2)})`;
+        ctx.lineWidth = Math.max(1.0, scale * 0.18);
+        ctx.beginPath();
+        ctx.arc(sx, sy, mRad, 0, Math.PI * 2);
+        ctx.stroke();
       }
     }
 
@@ -765,13 +940,56 @@ export class PixelRenderer {
           const x2 = w * 0.5 + (eng.x[peer] - cx) * scale;
           const y2 = h * 0.5 + (eng.y[peer] - cy) * scale;
           const isUmb = eng.umbilicalParent[ci] === peer || eng.umbilicalParent[peer] === ci;
-          pctx.strokeStyle = isUmb
-            ? '#FF375F'
-            : (lightMode ? this.bondColors.light : this.bondColors.dark)[eng.getCellHueBucket(ci)];
-          pctx.beginPath();
-          pctx.moveTo(x1, y1);
-          pctx.lineTo(x2, y2);
-          pctx.stroke();
+          const kind = eng.bondKind[base + b];
+          const ch = eng.bondCharge[base + b];
+          if (isUmb) {
+            pctx.strokeStyle = '#FF375F';
+            pctx.lineWidth = Math.max(1.6, scale * 0.18);
+            pctx.beginPath();
+            pctx.moveTo(x1, y1);
+            pctx.lineTo(x2, y2);
+            pctx.stroke();
+          } else if (kind === BOND_MUSCLE) {
+            pctx.strokeStyle = ch > 0.2 ? '#FFAE52' : '#FF8A4C';
+            pctx.lineWidth = Math.max(2.4, scale * (ch > 0.2 ? 0.34 : 0.26));
+            pctx.beginPath();
+            pctx.moveTo(x1, y1);
+            pctx.lineTo(x2, y2);
+            pctx.stroke();
+          } else if (kind === BOND_SPRING) {
+            pctx.strokeStyle = ch > 0.58 ? '#FDE047' : '#38BDF8';
+            pctx.lineWidth = Math.max(1.8, scale * 0.20);
+            const dx = x2 - x1, dy = y2 - y1;
+            const len = Math.hypot(dx, dy);
+            pctx.beginPath();
+            if (len > 4) {
+              const amp = Math.min(4.5, scale * 0.34);
+              const nx = (-dy / len) * amp, ny = (dx / len) * amp;
+              pctx.moveTo(x1, y1);
+              pctx.lineTo(x1 + dx * 0.25 + nx, y1 + dy * 0.25 + ny);
+              pctx.lineTo(x1 + dx * 0.50 - nx, y1 + dy * 0.50 - ny);
+              pctx.lineTo(x1 + dx * 0.75 + nx, y1 + dy * 0.75 + ny);
+              pctx.lineTo(x2, y2);
+            } else {
+              pctx.moveTo(x1, y1);
+              pctx.lineTo(x2, y2);
+            }
+            pctx.stroke();
+          } else if (kind === BOND_AXON) {
+            pctx.strokeStyle = '#C084FC';
+            pctx.lineWidth = Math.max(1.5, scale * 0.17);
+            pctx.beginPath();
+            pctx.moveTo(x1, y1);
+            pctx.lineTo(x2, y2);
+            pctx.stroke();
+          } else {
+            pctx.strokeStyle = (lightMode ? this.bondColors.light : this.bondColors.dark)[eng.getCellHueBucket(ci)];
+            pctx.lineWidth = Math.max(1.5, scale * 0.18);
+            pctx.beginPath();
+            pctx.moveTo(x1, y1);
+            pctx.lineTo(x2, y2);
+            pctx.stroke();
+          }
 
           if ((eng.type[ci] === T_NEURON || eng.type[ci] === T_SENSOR) && Math.abs(eng.sigA[ci]) > 0.25) {
             pctx.fillStyle = '#F5D0FE';

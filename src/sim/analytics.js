@@ -2,6 +2,9 @@
 // Discovers emergent multicellular assemblies, cell membranes, toothed jaws, & emergent brains.
 
 import {
+  BOND_AXON,
+  BOND_MUSCLE,
+  BOND_SPRING,
   MAX_BONDS,
   MAX_CELLS,
   NUM_TYPES,
@@ -16,7 +19,7 @@ import {
   T_SPORE,
   T_STEM,
   T_VENOM,
-} from './engine.js?v=8.1';
+} from './engine.js?v=9';
 
 export class EcosystemAnalyzer {
   constructor(historyLimit = 72) {
@@ -44,6 +47,13 @@ export class EcosystemAnalyzer {
       typeCounts: new Array(NUM_TYPES).fill(0),
       typeMix: new Array(NUM_TYPES).fill(0),
       reproMix: [0.25, 0.25, 0.25, 0.25], // Viviparous / Oviparous / Spore / Sexual
+      bondKindMix: [0.25, 0.25, 0.25, 0.25], // Struct / Muscle / Catapult / Axon
+      bondKindCounts: [0, 0, 0, 0],
+      launches: 0,
+      coopActive: 0,
+      competeActive: 0,
+      mutationsTotal: 0,
+      topClades: [],
       eggCount: 0,
       gameteCount: 0,
       fertilizations: 0,
@@ -86,6 +96,11 @@ export class EcosystemAnalyzer {
     let totalEnergy = 0;
     const typeCounts = new Array(NUM_TYPES).fill(0);
     const reproCounts = [0, 0, 0, 0];
+    const bondKindCounts = [0, 0, 0, 0];
+    let totalBondsCounted = 0;
+    let coopActive = 0;
+    let competeActive = 0;
+    const cladeMap = new Map();
     let eggCount = 0;
     let gameteCount = 0;
     let assemblyCount = 0;
@@ -104,6 +119,41 @@ export class EcosystemAnalyzer {
       reproCounts[engine.gReproMode[i] & 3]++;
       if (engine.eggTimer[i] > 0) eggCount++;
       if (engine.isGamete[i] === 1) gameteCount++;
+
+      // Count active inter-organism cooperation & competition links
+      if (engine.coopTarget[i] >= 0 && engine.coopAge[i] >= 3) {
+        const pt = engine.coopTarget[i];
+        if (engine.alive[pt] && engine.uid[pt] === engine.coopTargetUid[i]) coopActive++;
+      }
+      if (engine.type[i] === T_LEECH && engine.leechTarget[i] >= 0 && engine.leechAge[i] >= 3) {
+        const ht = engine.leechTarget[i];
+        if (engine.alive[ht] && engine.uid[ht] === engine.leechTargetUid[i]) competeActive++;
+      } else if (engine.type[i] === T_FANG && engine.fangClamp[i] >= 0) {
+        const ht = engine.fangClamp[i];
+        if (engine.alive[ht] && engine.uid[ht] === engine.fangClampUid[i]) competeActive++;
+      }
+
+      // Tally macro-clade dominance (cells in bonded multicellular lineages)
+      if (engine.bondCount[i] > 0) {
+        const lid = engine.lineage[i];
+        let rec = cladeMap.get(lid);
+        if (!rec) {
+          rec = { lineageId: lid, cells: 0, hue: engine.getCellHue(i), repro: engine.gReproMode[i] & 3, bond: engine.gBondKind[i] & 3, muts: engine.mutCount[i] };
+          cladeMap.set(lid, rec);
+        }
+        rec.cells++;
+        if (engine.mutCount[i] > rec.muts) rec.muts = engine.mutCount[i];
+      }
+
+      // Tally functional bond kinds (each undirected bond counted once)
+      const bBase = i * MAX_BONDS;
+      for (let b = 0; b < MAX_BONDS; b++) {
+        const peer = engine.bondPeer[bBase + b];
+        if (peer >= 0 && peer > i && engine.alive[peer]) {
+          bondKindCounts[engine.bondKind[bBase + b] & 3]++;
+          totalBondsCounted++;
+        }
+      }
 
       if (visited[i]) continue;
 
@@ -192,6 +242,12 @@ export class EcosystemAnalyzer {
     const multiRatio = aliveCount > 0 ? cellsInMulti / aliveCount : 0;
     const typeMix = typeCounts.map((c) => c * invAlive);
 
+    const topClades = Array.from(cladeMap.values())
+      .filter((c) => c.cells >= 4)
+      .sort((a, b) => b.cells - a.cells)
+      .slice(0, 3)
+      .map((c) => ({ ...c, share: aliveCount > 0 ? c.cells / aliveCount : 0 }));
+
     this.latest = {
       aliveCount,
       assemblyCount,
@@ -205,6 +261,15 @@ export class EcosystemAnalyzer {
       typeCounts,
       typeMix,
       reproMix: reproCounts.map((c) => c * invAlive),
+      bondKindCounts,
+      bondKindMix: totalBondsCounted > 0
+        ? bondKindCounts.map((c) => c / totalBondsCounted)
+        : [1, 0, 0, 0],
+      launches: engine.launchesTotal || 0,
+      coopActive,
+      competeActive,
+      mutationsTotal: engine.mutationsTotal || 0,
+      topClades,
       eggCount,
       gameteCount,
       fertilizations: engine.fertilizationsTotal || 0,
@@ -254,11 +319,30 @@ export class EcosystemAnalyzer {
     }
 
     const cellSet = new Set(cells);
+    const bondKindCounts = [0, 0, 0, 0];
     const parasitizingLinks = []; // { leech, host } — this organism parasitizes a foreign host
     const parasitizedByLinks = []; // { leech, host } — a foreign parasite drains this organism
+    const cooperatingLinks = []; // { a, b } — inter-organism mutualism bridges
+    let maxMutCount = 0;
 
     for (let k = 0; k < cells.length; k++) {
       const c = cells[k];
+      if (engine.mutCount[c] > maxMutCount) maxMutCount = engine.mutCount[c];
+      const bBase = c * MAX_BONDS;
+      for (let b = 0; b < MAX_BONDS; b++) {
+        const peer = engine.bondPeer[bBase + b];
+        if (peer >= 0 && peer > c && cellSet.has(peer)) {
+          bondKindCounts[engine.bondKind[bBase + b] & 3]++;
+        }
+      }
+      if (engine.coopTarget[c] >= 0 && engine.coopAge[c] >= 3) {
+        const pt = engine.coopTarget[c];
+        if (engine.alive[pt] && engine.uid[pt] === engine.coopTargetUid[c] && !cellSet.has(pt)) {
+          const dx = engine.x[pt] - engine.x[c];
+          const dy = engine.y[pt] - engine.y[c];
+          if (dx * dx + dy * dy <= 52) cooperatingLinks.push({ a: c, b: pt });
+        }
+      }
       if (engine.type[c] === T_LEECH && engine.leechTarget[c] >= 0 && engine.leechAge[c] >= 3) {
         const tgt = engine.leechTarget[c];
         if (engine.alive[tgt] && engine.uid[tgt] === engine.leechTargetUid[c] && !cellSet.has(tgt)) {
@@ -271,8 +355,16 @@ export class EcosystemAnalyzer {
       }
     }
     for (let i = 0; i < MAX_CELLS; i++) {
-      if (!engine.alive[i] || engine.type[i] !== T_LEECH || engine.leechTarget[i] < 0 || engine.leechAge[i] < 3) continue;
-      if (cellSet.has(i)) continue;
+      if (!engine.alive[i] || cellSet.has(i)) continue;
+      if (engine.coopTarget[i] >= 0 && engine.coopAge[i] >= 3) {
+        const pt = engine.coopTarget[i];
+        if (cellSet.has(pt) && engine.uid[pt] === engine.coopTargetUid[i]) {
+          const dx = engine.x[pt] - engine.x[i];
+          const dy = engine.y[pt] - engine.y[i];
+          if (dx * dx + dy * dy <= 52) cooperatingLinks.push({ a: pt, b: i });
+        }
+      }
+      if (engine.type[i] !== T_LEECH || engine.leechTarget[i] < 0 || engine.leechAge[i] < 3) continue;
       const tgt = engine.leechTarget[i];
       if (cellSet.has(tgt) && engine.uid[tgt] === engine.leechTargetUid[i]) {
         const dx = engine.x[tgt] - engine.x[i];
@@ -316,6 +408,12 @@ export class EcosystemAnalyzer {
       hasLeech,
       parasitizingLinks,
       parasitizedByLinks,
+      cooperatingLinks,
+      maxMutCount,
+      bondKindCounts,
+      hasMuscle: bondKindCounts[BOND_MUSCLE] > 0,
+      hasCatapult: bondKindCounts[BOND_SPRING] > 0,
+      hasAxon: bondKindCounts[BOND_AXON] > 0,
       hasBrain,
       hasStem,
       hasSpore,

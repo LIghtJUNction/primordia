@@ -7,7 +7,7 @@
   <meta name="description" content="Primordia — 基于简单物理法则与环境选择压的在线涌现像素生命游戏。零硬编码生物，多槽位浏览器存档与分享链接，观察多细胞群体智能自组织演化。" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23090B10'/%3E%3Crect x='6' y='6' width='9' height='9' rx='2' fill='%2330D158'/%3E%3Crect x='17' y='6' width='9' height='9' rx='2' fill='%235AC8FA'/%3E%3Crect x='6' y='17' width='9' height='9' rx='2' fill='%237D7AFF'/%3E%3Crect x='17' y='17' width='9' height='9' rx='2' fill='%23FF5E57'/%3E%3C/svg%3E" />
   <title>Primordia — 涌现像素生命游戏</title>
-  <link rel="stylesheet" href="./styles.css?v=8.1" />
+  <link rel="stylesheet" href="./styles.css?v=9" />
 </head>
 <body>
   <!-- Full-bleed living ecosystem canvas (runs live behind both gameplay & main menu) -->
@@ -189,6 +189,32 @@
           <div class="repro-legend-4" id="ins-repro-legend"></div>
 
           <div class="hairline-h"></div>
+
+          <div class="popover-row-head" style="margin-bottom:6px">
+            <span class="section-title">功能连接构成</span>
+            <span class="subtle-badge" id="ins-launches">0 次弹射</span>
+          </div>
+          <div class="role-bar repro-bar" id="ins-bond-bar" aria-label="4种功能连接比例"></div>
+          <div class="repro-legend-4" id="ins-bond-legend"></div>
+
+          <div class="hairline-h"></div>
+
+          <div class="stat-grid-3">
+            <div class="stat-box">
+              <span class="stat-k">跨体合作</span>
+              <span class="stat-v stat-coop" id="ins-coop">0</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-k">竞争冲突</span>
+              <span class="stat-v stat-comp" id="ins-comp">0</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-k">变异分化</span>
+              <span class="stat-v stat-mut" id="ins-mut">0</span>
+            </div>
+          </div>
+
+          <div class="clades-block" id="ins-clades"></div>
 
           <div class="stat-grid-3">
             <div class="stat-box">
@@ -562,6 +588,6 @@
     </svg>
   </button>
 
-  <script type="module" src="./src/ui/controller.js?v=8.1"></script>
+  <script type="module" src="./src/ui/controller.js?v=9"></script>
 </body>
 </html>

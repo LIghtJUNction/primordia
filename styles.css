@@ -635,8 +635,11 @@ body.theme-light .menu-overlay {
   position: absolute;
   top: 46px;
   left: 0;
-  width: min(296px, calc(100vw - 28px));
-  padding: 15px 16px;
+  width: min(304px, calc(100vw - 28px));
+  max-height: calc(100dvh - 130px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 14px 15px;
   animation: popIn 0.2s var(--ease-spring);
   z-index: 30;
 }
@@ -814,6 +817,48 @@ body.theme-light .menu-overlay {
 
 .stat-k { font-size: 10.5px; color: var(--ink-2); }
 .stat-v { font-size: 13.5px; font-weight: 600; color: var(--ink-1); font-variant-numeric: tabular-nums; }
+.stat-v.stat-coop { color: #34D399; }
+.stat-v.stat-comp { color: #FF5E57; }
+.stat-v.stat-mut  { color: #C084FC; }
+
+.clades-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 10px;
+}
+
+.clade-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10.5px;
+  color: var(--ink-2);
+  background: var(--surface-2);
+  padding: 4px 8px;
+  border-radius: 8px;
+}
+
+.clade-row strong {
+  color: var(--ink-1);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.clade-tag {
+  font-size: 9.5px;
+  padding: 1px 5px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--ink-1);
+}
+
+.clade-pct {
+  margin-left: auto;
+  font-weight: 600;
+  color: var(--ink-1);
+  font-variant-numeric: tabular-nums;
+}
 
 .memory-inline-row {
   display: flex;
@@ -1104,6 +1149,8 @@ input[type="range"]::-moz-range-thumb {
 .micro-tag.egg { color: #FBBF24; }
 .micro-tag.spore { color: #34D399; }
 .micro-tag.sexual { color: #C4B5FD; }
+.micro-tag.muscle { color: #FF8A4C; }
+.micro-tag.catapult { color: #38BDF8; }
 .micro-tag.chimera { color: #5AC8FA; }
 .org-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
 .org-title { font-size: 14px; font-weight: 600; letter-spacing: -0.015em; }

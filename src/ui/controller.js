@@ -2,12 +2,12 @@
 // Orchestrates Main Menu, Multi-Slot Saves, URL Sharing, Preset Worlds,
 // Seamless Climate Switching (preserving evolved life!), Zoom/Pinch Camera, & Physics Loop.
 
-import { PixelLifeEngine } from '../sim/engine.js?v=8.1';
-import { EcosystemAnalyzer } from '../sim/analytics.js?v=8.1';
-import { ATOM_TYPES, DEFAULT_MATRIX, PRESETS, REPRO_MODES, cloneMatrix, randomizeMatrix } from '../sim/presets.js?v=8.1';
-import { PRESET_SAVES } from '../sim/preset_saves.js?v=8.1';
-import { MemoryStore, decodeShareCode, encodeShareCode } from '../sim/storage.js?v=8.1';
-import { PixelRenderer } from '../render/renderer.js?v=8.1';
+import { PixelLifeEngine } from '../sim/engine.js?v=9';
+import { EcosystemAnalyzer } from '../sim/analytics.js?v=9';
+import { ATOM_TYPES, BOND_KINDS, DEFAULT_MATRIX, PRESETS, REPRO_MODES, cloneMatrix, randomizeMatrix } from '../sim/presets.js?v=9';
+import { PRESET_SAVES } from '../sim/preset_saves.js?v=9';
+import { MemoryStore, decodeShareCode, encodeShareCode } from '../sim/storage.js?v=9';
+import { PixelRenderer } from '../render/renderer.js?v=9';
 
 const canvas = document.getElementById('world-canvas');
 const engine = new PixelLifeEngine({ presetId: 'vents' });
@@ -70,6 +70,13 @@ const el = {
   insFert: document.getElementById('ins-fert'),
   insReproBar: document.getElementById('ins-repro-bar'),
   insReproLegend: document.getElementById('ins-repro-legend'),
+  insLaunches: document.getElementById('ins-launches'),
+  insBondBar: document.getElementById('ins-bond-bar'),
+  insBondLegend: document.getElementById('ins-bond-legend'),
+  insCoop: document.getElementById('ins-coop'),
+  insComp: document.getElementById('ins-comp'),
+  insMut: document.getElementById('ins-mut'),
+  insClades: document.getElementById('ins-clades'),
   insBrains: document.getElementById('ins-brains'),
   insSymbio: document.getElementById('ins-symbio'),
   insBonds: document.getElementById('ins-bonds'),
@@ -1138,9 +1145,25 @@ function updateTelemetryUI(stats) {
   }
 
   el.insGen.textContent = `Gen ${stats.maxGen}`;
+  el.insCoop.textContent = stats.coopActive || 0;
+  el.insComp.textContent = stats.competeActive || 0;
+  el.insMut.textContent = stats.mutationsTotal || 0;
   el.insBrains.textContent = stats.brainCount;
   el.insSymbio.textContent = stats.symbioticCount;
   el.insBonds.textContent = engine.bondTotal;
+
+  // Render Top 3 competing macro-clades
+  const clades = stats.topClades || [];
+  if (clades.length > 0) {
+    el.insClades.innerHTML = clades.map((c, idx) => {
+      const rm = REPRO_MODES[c.repro] || REPRO_MODES[0];
+      const bk = BOND_KINDS[c.bond] || BOND_KINDS[0];
+      const pct = Math.max(1, Math.round(c.share * 100));
+      return `<div class="clade-row"><i class="dot" style="background:hsl(${Math.round(c.hue)},88%,60%)"></i><strong>#${c.lineageId}</strong><span class="clade-tag">${rm.name}</span><span class="clade-tag">${bk.name}</span><span>变异 ${c.muts}</span><span class="clade-pct">${pct}%</span></div>`;
+    }).join('');
+  } else {
+    el.insClades.innerHTML = '';
+  }
 
   // Render 12-atomic stacked bar & legend cleanly
   if (el.insRoleBar.childElementCount !== ATOM_TYPES.length) {
@@ -1176,6 +1199,24 @@ function updateTelemetryUI(stats) {
     const pct = Math.round((stats.reproMix?.[m] || 0) * 100);
     if (rSegs[m]) rSegs[m].style.width = `${pct}%`;
     if (rChips[m]) rChips[m].querySelector('strong').textContent = `${pct}%`;
+  }
+
+  // Render 4 functional bond kinds (结构 / 肌肉 / 弹射 / 轴突) + catapult launch count
+  el.insLaunches.textContent = `${stats.launches || 0} 次弹射`;
+  if (el.insBondBar.childElementCount !== BOND_KINDS.length) {
+    el.insBondBar.innerHTML = BOND_KINDS.map(
+      (b) => `<span class="role-seg" style="background:${b.color};width:25%"></span>`
+    ).join('');
+    el.insBondLegend.innerHTML = BOND_KINDS.map(
+      (b) => `<div class="repro-chip" title="${b.desc}"><div class="repro-chip-top"><i class="dot" style="background:${b.color}"></i><span>${b.name}</span></div><strong>0%</strong></div>`
+    ).join('');
+  }
+  const bSegs = el.insBondBar.children;
+  const bChips = el.insBondLegend.children;
+  for (let k = 0; k < BOND_KINDS.length; k++) {
+    const pct = Math.round((stats.bondKindMix?.[k] || 0) * 100);
+    if (bSegs[k]) bSegs[k].style.width = `${pct}%`;
+    if (bChips[k]) bChips[k].querySelector('strong').textContent = `${pct}%`;
   }
 }
 
@@ -1213,6 +1254,9 @@ function updateOrganismInspector(info) {
   else badges += `<span class="micro-tag ${rmClass}">${rm.name}系</span>`;
 
   if (info.hasBrain) badges += `<span class="micro-tag brain">策略迭代大脑</span>`;
+  if (info.hasMuscle) badges += `<span class="micro-tag muscle">肌肉纤维</span>`;
+  if (info.hasCatapult) badges += `<span class="micro-tag catapult">动量弹射器</span>`;
+  if (info.hasAxon) badges += `<span class="micro-tag sexual">神经轴突</span>`;
   if (info.hasMembrane) badges += `<span class="micro-tag armor">微环境细胞壁</span>`;
   if (info.hasVenom) badges += `<span class="micro-tag symbio">毒腺捕杀</span>`;
   if (info.hasPump) badges += `<span class="micro-tag chimera">跨膜富集泵</span>`;
@@ -1227,6 +1271,12 @@ function updateOrganismInspector(info) {
   if (info.hasJaw) badges += `<span class="micro-tag jaw">可切连利齿</span>`;
   if (info.assemblingEmbryos > 0) badges += `<span class="micro-tag embryo">干细胞胚胎组装中</span>`;
   else if (info.hasStem) badges += `<span class="micro-tag">干细胞池</span>`;
+  if (info.cooperatingLinks && info.cooperatingLinks.length > 0) {
+    badges += `<span class="micro-tag symbio">跨体合作 ×${info.cooperatingLinks.length}</span>`;
+  }
+  if (info.maxMutCount > 0) {
+    badges += `<span class="micro-tag sexual">变异 ×${info.maxMutCount}</span>`;
+  }
   if (info.chimeric) badges += `<span class="micro-tag chimera">跨谱系嵌合</span>`;
   el.orgBadges.innerHTML = badges;
 
