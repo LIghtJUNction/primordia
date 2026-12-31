@@ -66,8 +66,11 @@ export class PixelLifeEngine {
 
     this.umbilicalParent = new Int32Array(MAX_CELLS);
     this.leechTarget = new Int32Array(MAX_CELLS);
+    this.leechTargetUid = new Int32Array(MAX_CELLS);
+    this.leechAge = new Uint16Array(MAX_CELLS);
     this.fangMode = new Uint8Array(MAX_CELLS);
     this.fangClamp = new Int32Array(MAX_CELLS);
+    this.fangClampUid = new Int32Array(MAX_CELLS);
 
     // Expressing atomic type: Stem cells can differentiate; somatic cells stay specialized!
     this.type = new Uint8Array(MAX_CELLS);
@@ -167,6 +170,7 @@ export class PixelLifeEngine {
     this.bondCount.fill(0);
     this.umbilicalParent.fill(-1);
     this.leechTarget.fill(-1);
+    this.leechAge.fill(0);
     this.fangMode.fill(0);
     this.fangClamp.fill(-1);
     this.flash.fill(0);
@@ -221,6 +225,7 @@ export class PixelLifeEngine {
     this.slot[i] = 0;
     this.umbilicalParent[i] = -1;
     this.leechTarget[i] = -1;
+    this.leechAge[i] = 0;
     this.fangMode[i] = 0;
     this.fangClamp[i] = -1;
     this.flash[i] = 0.35;
@@ -374,6 +379,7 @@ export class PixelLifeEngine {
     this.bondCount[i] = 0;
     this.umbilicalParent[i] = -1;
     this.leechTarget[i] = -1;
+    this.leechAge[i] = 0;
     this.fangMode[i] = 0;
     this.fangClamp[i] = -1;
     const base = i * MAX_BONDS;
@@ -495,7 +501,8 @@ export class PixelLifeEngine {
     this.vy[child] = this.vy[parent];
 
     if (pType === T_SPORE) {
-      const give = Math.min(0.95, this.energy[parent] * 0.56);
+      // Steady embryonic energy handoff so you calmly watch the Stem embryo grow cell-by-cell on the umbilical cord!
+      const give = Math.min(0.64, this.energy[parent] * 0.48);
       this.energy[parent] -= give * 0.94;
       this.energy[child] = give;
     } else {
@@ -797,11 +804,11 @@ export class PixelLifeEngine {
                       }
                     }
 
-                    // Leech Bite-Latch (direct tactile contact)
-                    if (isLeech && this.leechTarget[i] < 0 && d2 < rBite2 && linI !== this.lineage[j] && !this._areBonded(i, j)) {
+                    // Leech Bite-Latch (strict UID-bound to prevent cross-map phantom line on slot reuse!)
+                    if (isLeech && this.leechTarget[i] < 0 && d2 < rBite2 && linI !== this.lineage[j] && this.energy[j] > 0.28 && !this._areBonded(i, j)) {
                       this.leechTarget[i] = j;
-                      this.flash[i] = Math.max(this.flash[i], 0.55);
-                      this.flash[j] = Math.max(this.flash[j], 0.55);
+                      this.leechTargetUid[i] = this.uid[j];
+                      this.leechAge[i] = 0;
                     }
 
                     // Switchable Fang (Cut / Clamp-Relink, strictly tactile or neural!)
@@ -814,8 +821,7 @@ export class PixelLifeEngine {
                           }
                         } else if (linI !== this.lineage[j] && this.fangClamp[i] < 0 && !this._areBonded(i, j)) {
                           this.fangClamp[i] = j;
-                          this.flash[i] = 0.65;
-                          this.flash[j] = 0.55;
+                          this.fangClampUid[i] = this.uid[j];
                         }
                       } else if (linI !== this.lineage[j] && !this._areBonded(i, j)) {
                         const def = tj === T_ARMOR ? 0.32 : Math.min(0.44, this.neighborShield[j] * 0.22);
@@ -969,35 +975,35 @@ export class PixelLifeEngine {
 
       if (this.type[i] === T_LEECH && this.leechTarget[i] >= 0) {
         const tgt = this.leechTarget[i];
-        if (!this.alive[tgt] || this.lineage[tgt] === this.lineage[i]) {
+        if (!this.alive[tgt] || this.uid[tgt] !== this.leechTargetUid[i] || this.lineage[tgt] === this.lineage[i]) {
           this.leechTarget[i] = -1;
+          this.leechTargetUid[i] = 0;
+          this.leechAge[i] = 0;
         } else {
           const dx = this.x[tgt] - this.x[i];
           const dy = this.y[tgt] - this.y[i];
           const d = Math.sqrt(dx * dx + dy * dy) + 1e-6;
           const neuralRelease = this._inN[i] > 0 && this._inA[i] / this._inN[i] < -0.58;
-          if (d > 7.6 || neuralRelease) {
+          if (d > 9.0 || neuralRelease) {
             this.leechTarget[i] = -1;
+            this.leechAge[i] = 0;
           } else {
+            if (this.leechAge[i] < 65000) this.leechAge[i]++;
             const ux = dx / d;
             const uy = dy / d;
-            const fLatch = (d - 2.2) * 30.0;
-            const fx = ux * fLatch + (this.vx[tgt] - this.vx[i]) * 2.8;
-            const fy = uy * fLatch + (this.vy[tgt] - this.vy[i]) * 2.8;
+            const fLatch = (d - 2.2) * 32.0;
+            const fx = ux * fLatch + (this.vx[tgt] - this.vx[i]) * 3.0;
+            const fy = uy * fLatch + (this.vy[tgt] - this.vy[i]) * 3.0;
             this.fx[i] += fx;
             this.fy[i] += fy;
-            this.fx[tgt] -= fx * 0.7;
-            this.fy[tgt] -= fy * 0.7;
+            this.fx[tgt] -= fx * 0.72;
+            this.fy[tgt] -= fy * 0.72;
 
             const def = this.type[tgt] === T_ARMOR ? 0.62 : Math.min(0.45, this.neighborShield[tgt] * 0.22);
-            const drain = Math.min(this.energy[tgt], 2.45 * dt * (1 - def));
+            const drain = Math.min(this.energy[tgt], 1.45 * dt * (1 - def));
             if (drain > 0) {
               this.energy[tgt] -= drain;
               this.energy[i] = Math.min(2.4, this.energy[i] + drain * 0.92);
-              if ((this.tick + i) % 8 === 0) {
-                this.flash[i] = Math.max(this.flash[i], 0.38);
-                this.flash[tgt] = Math.max(this.flash[tgt], 0.42);
-              }
             }
           }
         }
@@ -1027,8 +1033,9 @@ export class PixelLifeEngine {
 
         if (this.fangClamp[i] >= 0) {
           const tgt = this.fangClamp[i];
-          if (this.fangMode[i] === 0 || !this.alive[tgt]) {
+          if (this.fangMode[i] === 0 || !this.alive[tgt] || this.uid[tgt] !== this.fangClampUid[i]) {
             this.fangClamp[i] = -1;
+            this.fangClampUid[i] = 0;
           } else {
             const dx = this.x[tgt] - this.x[i];
             const dy = this.y[tgt] - this.y[i];
@@ -1127,10 +1134,6 @@ export class PixelLifeEngine {
           }
           this.lastEnergy[i] = this.energy[i];
         }
-
-        if (Math.abs(nextA) > 0.55 && (this.tick + i) % 10 === 0) {
-          this.flash[i] = Math.max(this.flash[i], 0.34);
-        }
       } else {
         this.sigA[i] *= 0.8;
         this.sigX[i] *= 0.8;
@@ -1154,7 +1157,6 @@ export class PixelLifeEngine {
         if (this._touchForeign[i] || neuralFire) {
           this.fields.secreteVenom(this.x[i], this.y[i], 0.68 * dt, this.lineage[i]);
           this.energy[i] -= 0.032 * dt;
-          if ((this.tick + i) % 10 === 0) this.flash[i] = Math.max(this.flash[i], 0.45);
         }
       }
 
@@ -1238,7 +1240,6 @@ export class PixelLifeEngine {
         if (!isOwnVenom) {
           const vResist = ti === T_ARMOR ? 0.42 : 0.12;
           venomDrain = env.v * 1.38 * (1 - vResist) * dt;
-          if (venomDrain > 0.02) this.flash[i] = Math.max(this.flash[i], 0.55);
         }
       }
 
@@ -1268,7 +1269,7 @@ export class PixelLifeEngine {
       let divThresh = 1.62;
       let canDivide = true;
       if (ti === T_STEM) {
-        divThresh = this.umbilicalParent[i] >= 0 ? 0.94 : 1.08;
+        divThresh = this.umbilicalParent[i] >= 0 ? 1.24 : 1.12;
       } else if (ti === T_SPORE) {
         const neuralBoost = this._inN[i] > 0 && this._inA[i] > 0.2 ? 0.14 : 0;
         divThresh = 1.06 - neuralBoost;
@@ -1537,7 +1538,13 @@ export class PixelLifeEngine {
     if (snap.lch) {
       for (let k = 0; k < n; k++) {
         const l = snap.lch[k];
-        this.leechTarget[mapped[k]] = l >= 0 && l < n ? mapped[l] : -1;
+        if (l >= 0 && l < n) {
+          this.leechTarget[mapped[k]] = mapped[l];
+          this.leechTargetUid[mapped[k]] = this.uid[mapped[l]];
+        } else {
+          this.leechTarget[mapped[k]] = -1;
+          this.leechTargetUid[mapped[k]] = 0;
+        }
       }
     }
 

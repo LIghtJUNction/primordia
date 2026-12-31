@@ -184,19 +184,16 @@ export class PixelRenderer {
       const t = Math.min(1.35, toxin[i]);
       const v = Math.min(1.8, venom ? venom[i] : 0);
 
-      const lContour = Math.abs((l * 4.5) % 1 - 0.5) < 0.045 && l > 0.55 ? 1 : 0;
-      const tContour = Math.abs((t * 4.0) % 1 - 0.5) < 0.05 && t > 0.38 ? 1 : 0;
-
       let r, g, b;
       if (lightMode) {
-        r = 242 + l * 11 - n * 18 + t * 14 - v * 12 - lContour * 5 + tContour * 8;
-        g = 244 + l * 9 + n * 4 - t * 38 + v * 10 - lContour * 4 - tContour * 14;
-        b = 248 + l * 1 + n * 4 - t * 24 - v * 36 - lContour * 2 - tContour * 8;
+        r = 242 + l * 11 - n * 18 + t * 14 - v * 12;
+        g = 244 + l * 9 + n * 4 - t * 38 + v * 10;
+        b = 248 + l * 1 + n * 4 - t * 24 - v * 36;
       } else {
-        // Pure deep obsidian-navy substrate; bio-venom glows crisp acid-lime inside cell-wall traps!
-        r = 5 + l * 15 + t * 34 + n * 2 + v * 34 + lContour * 6 + tContour * 10;
-        g = 7 + l * 16 + n * 18 + t * 4 + v * 58 + lContour * 6 + tContour * 2;
-        b = 14 + l * 14 + n * 20 + t * 24 - v * 6 + lContour * 5 + tContour * 8;
+        // Pure smooth obsidian-navy substrate (zero binary contour shimmer!)
+        r = 5 + l * 16 + t * 34 + n * 2 + v * 34;
+        g = 7 + l * 17 + n * 18 + t * 4 + v * 58;
+        b = 14 + l * 14 + n * 20 + t * 24 - v * 6;
       }
 
       const o = i * 4;
@@ -369,23 +366,25 @@ export class PixelRenderer {
             segs.push(sxi, syi, sxj, syj);
           }
 
-          // Live bioelectric neural spark traveling out from active Sensor/Neuron!
+          // Subtle micro-pulses ONLY when zoomed in close (prevents zoomed-out flickering noise!)
           const tj = eng.type[j];
-          if ((ti === T_SENSOR || ti === T_NEURON) && Math.abs(eng.sigA[i]) > 0.28) {
-            neuralSparks.push(
-              sxi + (sxj - sxi) * neuralPhase,
-              syi + (syj - syi) * neuralPhase
-            );
-          } else if ((tj === T_SENSOR || tj === T_NEURON) && Math.abs(eng.sigA[j]) > 0.28) {
-            neuralSparks.push(
-              sxj + (sxi - sxj) * neuralPhase,
-              syj + (syi - syj) * neuralPhase
-            );
-          } else if (scale >= 2.8) {
-            const eDiff = eng.energy[i] - eng.energy[j];
-            if (Math.abs(eDiff) > 0.1) {
-              const t = eDiff > 0 ? phase : 1 - phase;
-              energyPulses.push(sxi + (sxj - sxi) * t, syi + (syj - syi) * t);
+          if (scale >= 4.2) {
+            if ((ti === T_SENSOR || ti === T_NEURON) && Math.abs(eng.sigA[i]) > 0.35) {
+              neuralSparks.push(
+                sxi + (sxj - sxi) * neuralPhase,
+                syi + (syj - syi) * neuralPhase
+              );
+            } else if ((tj === T_SENSOR || tj === T_NEURON) && Math.abs(eng.sigA[j]) > 0.35) {
+              neuralSparks.push(
+                sxj + (sxi - sxj) * neuralPhase,
+                syj + (syi - syj) * neuralPhase
+              );
+            } else {
+              const eDiff = eng.energy[i] - eng.energy[j];
+              if (Math.abs(eDiff) > 0.18) {
+                const t = eDiff > 0 ? phase : 1 - phase;
+                energyPulses.push(sxi + (sxj - sxi) * t, syi + (syj - syi) * t);
+              }
             }
           }
         }
@@ -404,9 +403,9 @@ export class PixelRenderer {
         ctx.stroke();
       }
 
-      // Highlight active umbilical assembly cords (parent Spore feeding growing embryo!)
+      // Subtle refined umbilical assembly cords (steady, zero harsh flashing)
       if (umbilicalSegs.length > 0) {
-        ctx.strokeStyle = lightMode ? 'rgba(255, 55, 95, 0.85)' : 'rgba(255, 110, 150, 0.90)';
+        ctx.strokeStyle = lightMode ? 'rgba(219, 39, 119, 0.56)' : 'rgba(255, 133, 208, 0.58)';
         ctx.setLineDash([2, 2]);
         ctx.beginPath();
         for (let k = 0; k < umbilicalSegs.length; k += 4) {
@@ -418,19 +417,19 @@ export class PixelRenderer {
       }
 
       if (energyPulses.length > 0) {
-        const dotSz = Math.max(1.5, Math.min(2.8, scale * 0.32));
+        const dotSz = Math.max(1.5, Math.min(2.4, scale * 0.26));
         const hd = dotSz * 0.5;
-        ctx.fillStyle = lightMode ? 'rgba(0, 113, 227, 0.78)' : 'rgba(255, 255, 255, 0.85)';
+        ctx.fillStyle = lightMode ? 'rgba(0, 113, 227, 0.52)' : 'rgba(255, 255, 255, 0.55)';
         for (let k = 0; k < energyPulses.length; k += 2) {
           ctx.fillRect(energyPulses[k] - hd, energyPulses[k + 1] - hd, dotSz, dotSz);
         }
       }
 
-      // Vivid violet-white bioelectric neural sparks!
+      // Smooth delicate bioelectric neural sparks (zoomed-in only)
       if (neuralSparks.length > 0) {
-        const dotSz = Math.max(2, Math.min(3.5, scale * 0.42));
+        const dotSz = Math.max(1.8, Math.min(3.0, scale * 0.34));
         const hd = dotSz * 0.5;
-        ctx.fillStyle = lightMode ? '#9333EA' : '#F5D0FE';
+        ctx.fillStyle = lightMode ? 'rgba(147, 51, 234, 0.68)' : 'rgba(245, 208, 254, 0.72)';
         for (let k = 0; k < neuralSparks.length; k += 2) {
           ctx.fillRect(neuralSparks[k] - hd, neuralSparks[k + 1] - hd, dotSz, dotSz);
         }
@@ -445,32 +444,42 @@ export class PixelRenderer {
       for (let i = 0; i < MAX_CELLS; i++) {
         if (!eng.alive[i]) continue;
         const ti = eng.type[i];
-        if (ti === T_LEECH && eng.leechTarget[i] >= 0) {
+        if (ti === T_LEECH && eng.leechTarget[i] >= 0 && eng.leechAge[i] >= 3) {
           const tgt = eng.leechTarget[i];
-          if (eng.alive[tgt]) {
-            const x1 = vpCX + (eng.x[i] - camX) * scale;
-            const y1 = vpCY + (eng.y[i] - camY) * scale;
-            const x2 = vpCX + (eng.x[tgt] - camX) * scale;
-            const y2 = vpCY + (eng.y[tgt] - camY) * scale;
-            siphonSegs.push(x1, y1, x2, y2);
-            // Energy droplet visibly flowing FROM victim (x2,y2) INTO Leech (x1,y1)!
-            siphonDrops.push(x2 + (x1 - x2) * siphonPhase, y2 + (y1 - y2) * siphonPhase);
+          if (eng.alive[tgt] && eng.uid[tgt] === eng.leechTargetUid[i]) {
+            const dxw = eng.x[tgt] - eng.x[i];
+            const dyw = eng.y[tgt] - eng.y[i];
+            if (dxw * dxw + dyw * dyw <= 85) {
+              const x1 = vpCX + (eng.x[i] - camX) * scale;
+              const y1 = vpCY + (eng.y[i] - camY) * scale;
+              const x2 = vpCX + (eng.x[tgt] - camX) * scale;
+              const y2 = vpCY + (eng.y[tgt] - camY) * scale;
+              if (!((x1 < -margin && x2 < -margin) || (x1 > this.vpW + margin && x2 > this.vpW + margin) ||
+                    (y1 < -margin && y2 < -margin) || (y1 > this.vpH + margin && y2 > this.vpH + margin))) {
+                siphonSegs.push(x1, y1, x2, y2);
+                siphonDrops.push(x2 + (x1 - x2) * siphonPhase, y2 + (y1 - y2) * siphonPhase);
+              }
+            }
           }
         } else if (ti === T_FANG && eng.fangClamp[i] >= 0) {
           const tgt = eng.fangClamp[i];
-          if (eng.alive[tgt]) {
-            const x1 = vpCX + (eng.x[i] - camX) * scale;
-            const y1 = vpCY + (eng.y[i] - camY) * scale;
-            const x2 = vpCX + (eng.x[tgt] - camX) * scale;
-            const y2 = vpCY + (eng.y[tgt] - camY) * scale;
-            clampSegs.push(x1, y1, x2, y2);
+          if (eng.alive[tgt] && eng.uid[tgt] === eng.fangClampUid[i]) {
+            const dxw = eng.x[tgt] - eng.x[i];
+            const dyw = eng.y[tgt] - eng.y[i];
+            if (dxw * dxw + dyw * dyw <= 56) {
+              const x1 = vpCX + (eng.x[i] - camX) * scale;
+              const y1 = vpCY + (eng.y[i] - camY) * scale;
+              const x2 = vpCX + (eng.x[tgt] - camX) * scale;
+              const y2 = vpCY + (eng.y[tgt] - camY) * scale;
+              clampSegs.push(x1, y1, x2, y2);
+            }
           }
         }
       }
 
       if (siphonSegs.length > 0) {
-        ctx.strokeStyle = lightMode ? 'rgba(225, 29, 72, 0.85)' : 'rgba(255, 42, 133, 0.92)';
-        ctx.lineWidth = Math.max(1.4, Math.min(2.6, scale * 0.30));
+        ctx.strokeStyle = lightMode ? 'rgba(225, 29, 72, 0.58)' : 'rgba(255, 64, 146, 0.64)';
+        ctx.lineWidth = Math.max(1.0, Math.min(2.0, scale * 0.22));
         ctx.beginPath();
         for (let k = 0; k < siphonSegs.length; k += 4) {
           ctx.moveTo(siphonSegs[k], siphonSegs[k + 1]);
@@ -478,11 +487,13 @@ export class PixelRenderer {
         }
         ctx.stroke();
 
-        const ds = Math.max(2, Math.min(3.4, scale * 0.40));
-        const hds = ds * 0.5;
-        ctx.fillStyle = '#FFE4F0';
-        for (let k = 0; k < siphonDrops.length; k += 2) {
-          ctx.fillRect(siphonDrops[k] - hds, siphonDrops[k + 1] - hds, ds, ds);
+        if (scale >= 3.6) {
+          const ds = Math.max(1.6, Math.min(2.6, scale * 0.30));
+          const hds = ds * 0.5;
+          ctx.fillStyle = 'rgba(255, 228, 240, 0.72)';
+          for (let k = 0; k < siphonDrops.length; k += 2) {
+            ctx.fillRect(siphonDrops[k] - hds, siphonDrops[k + 1] - hds, ds, ds);
+          }
         }
       }
 
@@ -512,31 +523,36 @@ export class PixelRenderer {
       if (sx < -pixelSize || sx > this.vpW + pixelSize || sy < -pixelSize || sy > this.vpH + pixelSize) continue;
 
       const rgb = eng.getCellRGB(i, lightMode);
-      const bondedBoost = eng.bondCount[i] > 0 ? 1.07 : 0.96;
-      const eNorm = Math.max(0.42, Math.min(1.22, (0.58 + eng.energy[i] * 0.40) * bondedBoost));
+      const bondedBoost = eng.bondCount[i] > 0 ? 1.05 : 0.96;
+      // Smooth steady energy luminance (removed harsh white strobe flash!)
+      const eNorm = Math.max(0.54, Math.min(1.14, (0.68 + eng.energy[i] * 0.30) * bondedBoost));
       const fl = eng.flash[i];
 
-      let r = rgb[0] * eNorm + fl * 98;
-      let g = rgb[1] * eNorm + fl * 98;
-      let b = rgb[2] * eNorm + fl * 98;
+      let r = rgb[0] * eNorm + fl * 26;
+      let g = rgb[1] * eNorm + fl * 26;
+      let b = rgb[2] * eNorm + fl * 26;
       if (r > 255) r = 255;
       if (g > 255) g = 255;
       if (b > 255) b = 255;
 
-      const rx = Math.round(sx - halfPx);
-      const ry = Math.round(sy - halfPx);
+      // Smooth sub-pixel positioning prevents 1px snapping jitter while keeping crisp integer square size
+      const rx = sx - halfPx;
+      const ry = sy - halfPx;
       ctx.fillStyle = `rgb(${r | 0},${g | 0},${b | 0})`;
       ctx.fillRect(rx, ry, pixelSize, pixelSize);
 
-      if (drawInnerCore && eng.energy[i] > 0.68) {
-        const coreAlpha = Math.min(0.68, (eng.energy[i] - 0.55) * 0.65);
-        ctx.fillStyle = `rgba(255,255,255,${coreAlpha.toFixed(2)})`;
-        ctx.fillRect(
-          Math.round(rx + halfPx - coreHalf),
-          Math.round(ry + halfPx - coreHalf),
-          coreSize,
-          coreSize
-        );
+      // Smooth continuous inner-core fade (ZERO binary blink at energy threshold!)
+      if (drawInnerCore) {
+        const coreAlpha = Math.max(0, Math.min(0.46, (eng.energy[i] - 0.55) * 0.45));
+        if (coreAlpha > 0.04) {
+          ctx.fillStyle = `rgba(255,255,255,${coreAlpha.toFixed(2)})`;
+          ctx.fillRect(
+            rx + halfPx - coreHalf,
+            ry + halfPx - coreHalf,
+            coreSize,
+            coreSize
+          );
+        }
       }
     }
 
