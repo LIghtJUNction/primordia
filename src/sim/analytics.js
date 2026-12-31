@@ -11,8 +11,11 @@ import {
   T_LEECH,
   T_MOTOR,
   T_NEURON,
+  T_PUMP,
   T_SENSOR,
   T_SPORE,
+  T_STEM,
+  T_VENOM,
 } from './engine.js';
 
 export class EcosystemAnalyzer {
@@ -216,7 +219,7 @@ export class EcosystemAnalyzer {
     const counts = new Array(NUM_TYPES).fill(0);
     let sumE = 0, sumAdh = 0, sumDiff = 0, sumSig = 0;
     let sumX = 0, sumY = 0;
-    let maxGen = 0, maxAge = 0;
+    let maxGen = 0, maxAge = 0, totalPolicyIters = 0;
     let assemblingEmbryos = 0;
     const lineages = new Set();
 
@@ -227,6 +230,7 @@ export class EcosystemAnalyzer {
       sumAdh += engine.pAdhesion[c];
       sumDiff += engine.pDiffProb[c];
       sumSig += Math.abs(engine.sigA[c]);
+      totalPolicyIters += engine.policyIters[c];
       sumX += engine.x[c];
       sumY += engine.y[c];
       if (engine.generation[c] > maxGen) maxGen = engine.generation[c];
@@ -238,9 +242,12 @@ export class EcosystemAnalyzer {
     const n = cells.length;
     const distinctTypes = counts.filter((c) => c > 0).length;
     const hasMembrane = counts[T_ARMOR] >= 2;
+    const hasPump = counts[T_PUMP] >= 1;
+    const hasVenom = counts[T_VENOM] >= 1;
     const hasJaw = counts[T_FANG] >= 1 && (counts[T_DIGEST] >= 1 || counts[T_LEECH] >= 1);
     const hasLeech = counts[T_LEECH] >= 1;
-    const hasBrain = counts[T_NEURON] >= 1 && (counts[T_SENSOR] >= 1 || counts[T_MOTOR] >= 1 || counts[T_FANG] >= 1);
+    const hasBrain = counts[T_NEURON] >= 1 && (counts[T_SENSOR] >= 1 || counts[T_MOTOR] >= 1 || counts[T_FANG] >= 1 || counts[T_VENOM] >= 1);
+    const hasStem = counts[T_STEM] >= 1;
     const hasSpore = counts[T_SPORE] >= 1;
 
     return {
@@ -257,10 +264,14 @@ export class EcosystemAnalyzer {
       adhesion: sumAdh / n,
       diffProb: sumDiff / n,
       neuralActivity: sumSig / n,
+      policyIters: totalPolicyIters,
       hasMembrane,
+      hasPump,
+      hasVenom,
       hasJaw,
       hasLeech,
       hasBrain,
+      hasStem,
       hasSpore,
       assemblingEmbryos,
       maxGen,

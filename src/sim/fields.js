@@ -1,6 +1,5 @@
-// Continuous 2D Bounded Environmental Fields (Non-Repeating Real Habitat)
-// Light (solar energy), Nutrient (organic matter), Toxin (environmental stress),
-// and fluid velocity currents with zero-flux reflective boundary conditions.
+// Continuous 2D Bounded Environmental Fields with Semi-Permeable Cell-Wall Micro-Environment Isolation,
+// Transmembrane Nutrient Enrichment / Toxin Expulsion, and Lineage-Tagged Bio-Venom!
 
 export class EnvironmentFields {
   constructor(worldW, worldH, gw = 96, gh = 66) {
@@ -18,11 +17,19 @@ export class EnvironmentFields {
     this.flowX = new Float32Array(this.size);
     this.flowY = new Float32Array(this.size);
 
+    // Semi-permeable cell wall diffusion barrier mask (stamped each tick by Wall cells!)
+    this.wall = new Float32Array(this.size);
+
+    // Bio-venom field secreted by Venom glands (lineage-tagged so kin are immune, trapped foreigners melt!)
+    this.venom = new Float32Array(this.size);
+    this.venomLin = new Int32Array(this.size);
+
     this.userLight = new Float32Array(this.size);
     this.userToxin = new Float32Array(this.size);
 
     this._tmpA = new Float32Array(this.size);
     this._tmpB = new Float32Array(this.size);
+    this._tmpV = new Float32Array(this.size);
 
     this.time = 0;
     this.pattern = 'vents';
@@ -36,13 +43,16 @@ export class EnvironmentFields {
     this.userToxin.fill(0);
     this.flowX.fill(0);
     this.flowY.fill(0);
+    this.wall.fill(0);
+    this.venom.fill(0);
+    this.venomLin.fill(0);
 
     for (let y = 0; y < this.gh; y++) {
       for (let x = 0; x < this.gw; x++) {
         const idx = y * this.gw + x;
         const nx = (x / this.gw) * Math.PI * 2;
         const ny = (y / this.gh) * Math.PI * 2;
-        const n = 0.25 + 0.18 * Math.sin(nx * 1.7 + 0.7) * Math.cos(ny * 1.5 - 0.4);
+        const n = 0.26 + 0.18 * Math.sin(nx * 1.7 + 0.7) * Math.cos(ny * 1.5 - 0.4);
         this.nutrient[idx] = pattern === 'cambrian' ? n * 1.75 : n;
       }
     }
@@ -53,8 +63,52 @@ export class EnvironmentFields {
     this.pattern = pattern;
   }
 
+  clearWallMask() {
+    this.wall.fill(0);
+  }
+
+  stampWall(wx, wy) {
+    const idx = this._gridIndex(wx, wy);
+    this.wall[idx] = Math.min(1.0, this.wall[idx] + 0.85);
+  }
+
+  secreteVenom(wx, wy, amount, lineageId) {
+    const idx = this._gridIndex(wx, wy);
+    const prev = this.venom[idx];
+    const next = Math.min(2.4, prev + amount);
+    this.venom[idx] = next;
+    // Stronger secretion claims the local venom chemical signature
+    if (amount >= prev * 0.35 || this.venomLin[idx] === 0) {
+      this.venomLin[idx] = lineageId;
+    }
+  }
+
+  // Active transmembrane transport: pulls external nutrient across wall into interior & expels toxin outward!
+  pumpTransport(wx, wy, inX, inY, amount) {
+    const step = 4.6;
+    const outIdx = this._gridIndex(wx - inX * step, wy - inY * step);
+    const inIdx = this._gridIndex(wx + inX * step, wy + inY * step);
+    if (outIdx === inIdx) return;
+
+    // 1) Enrich nutrient inside micro-environment (concentrating up to 3.8!)
+    const availN = this.nutrient[outIdx];
+    const movedN = Math.min(availN, amount * 1.25);
+    if (movedN > 0) {
+      this.nutrient[outIdx] -= movedN;
+      this.nutrient[inIdx] = Math.min(3.8, this.nutrient[inIdx] + movedN * 1.15);
+    }
+
+    // 2) Expel environmental toxin outward across the wall!
+    const inTox = this.toxin[inIdx];
+    const expel = Math.min(inTox, amount * 0.85);
+    if (expel > 0) {
+      this.toxin[inIdx] -= expel;
+      this.userToxin[outIdx] = Math.min(1.5, this.userToxin[outIdx] + expel * 0.55);
+    }
+  }
+
   step(dt, config) {
-    const { gw, gh, light, nutrient, toxin, userLight, userToxin, flowX, flowY } = this;
+    const { gw, gh, light, nutrient, toxin, venom, wall, userLight, userToxin, flowX, flowY } = this;
     const drift = config.solarDrift ?? 0.45;
     const solarFlux = config.solarFlux ?? 1.0;
     const stressLevel = config.stressLevel ?? 0.42;
@@ -111,17 +165,24 @@ export class EnvironmentFields {
         flowY[idx] *= flowDecay;
 
         const desiredL = Math.max(0, Math.min(1.8, targetL * solarFlux + userLight[idx]));
-        const desiredT = Math.max(0, Math.min(1.6, targetT * stressLevel + userToxin[idx]));
+        // Cell wall isolates interior from ambient external toxin infiltration!
+        const wallBlock = 1 - wall[idx] * 0.78;
+        const desiredT = Math.max(0, Math.min(1.6, targetT * stressLevel * wallBlock + userToxin[idx]));
 
         light[idx] += (desiredL - light[idx]) * Math.min(1, dt * 1.6);
         toxin[idx] += (desiredT - toxin[idx]) * Math.min(1, dt * 1.4);
       }
     }
 
-    // Clamped zero-flux diffusion for nutrients
-    const tmp = this._tmpA;
-    const diffN = Math.min(0.22, dt * 0.9);
-    const decayN = Math.exp(-dt * 0.030);
+    // Wall-impeded diffusion for Nutrients (traps enriched nutrients inside closed Cell Walls!)
+    const tmpN = this._tmpA;
+    const diffN = Math.min(0.20, dt * 0.85);
+    const decayN = Math.exp(-dt * 0.028);
+    // Wall-impeded diffusion for Bio-Venom (traps lethal venom inside closed Cell Wall traps!)
+    const tmpV = this._tmpV;
+    const diffV = Math.min(0.18, dt * 0.75);
+    const decayV = Math.exp(-dt * 0.22);
+
     for (let y = 0; y < gh; y++) {
       const ym = (y > 0 ? y - 1 : 0) * gw;
       const y0 = y * gw;
@@ -129,14 +190,39 @@ export class EnvironmentFields {
       for (let x = 0; x < gw; x++) {
         const xm = x > 0 ? x - 1 : 0;
         const xp = x < gw - 1 ? x + 1 : gw - 1;
-        const c = nutrient[y0 + x];
-        const avg = 0.25 * (nutrient[y0 + xm] + nutrient[y0 + xp] + nutrient[ym + x] + nutrient[yp + x]);
-        tmp[y0 + x] = Math.min(2.6, (c + (avg - c) * diffN) * decayN);
+        const idx = y0 + x;
+        const wC = wall[idx];
+
+        const iL = y0 + xm, iR = y0 + xp, iU = ym + x, iD = yp + x;
+        // Permeability across cell wall drops to 0.08 -> real semi-permeable micro-environment!
+        const pL = 1 - 0.92 * Math.max(wC, wall[iL]);
+        const pR = 1 - 0.92 * Math.max(wC, wall[iR]);
+        const pU = 1 - 0.92 * Math.max(wC, wall[iU]);
+        const pD = 1 - 0.92 * Math.max(wC, wall[iD]);
+
+        const cN = nutrient[idx];
+        const fluxN =
+          (nutrient[iL] - cN) * pL +
+          (nutrient[iR] - cN) * pR +
+          (nutrient[iU] - cN) * pU +
+          (nutrient[iD] - cN) * pD;
+        tmpN[idx] = Math.min(3.8, Math.max(0, (cN + fluxN * 0.25 * diffN) * decayN));
+
+        const cV = venom[idx];
+        const fluxV =
+          (venom[iL] - cV) * pL +
+          (venom[iR] - cV) * pR +
+          (venom[iU] - cV) * pU +
+          (venom[iD] - cV) * pD;
+        const nextV = Math.min(2.4, Math.max(0, (cV + fluxV * 0.25 * diffV) * decayV));
+        tmpV[idx] = nextV;
+        if (nextV < 0.02) this.venomLin[idx] = 0;
       }
     }
-    nutrient.set(tmp);
+    nutrient.set(tmpN);
+    venom.set(tmpV);
 
-    // Clamped diffusion for user-painted toxins
+    // Diffusion for user-painted toxins
     const tmpT = this._tmpB;
     const diffT = Math.min(0.18, dt * 0.7);
     for (let y = 0; y < gh; y++) {
@@ -146,9 +232,10 @@ export class EnvironmentFields {
       for (let x = 0; x < gw; x++) {
         const xm = x > 0 ? x - 1 : 0;
         const xp = x < gw - 1 ? x + 1 : gw - 1;
-        const c = userToxin[y0 + x];
+        const idx = y0 + x;
+        const c = userToxin[idx];
         const avg = 0.25 * (userToxin[y0 + xm] + userToxin[y0 + xp] + userToxin[ym + x] + userToxin[yp + x]);
-        tmpT[y0 + x] = c + (avg - c) * diffT;
+        tmpT[idx] = c + (avg - c) * diffT;
       }
     }
     userToxin.set(tmpT);
@@ -165,7 +252,7 @@ export class EnvironmentFields {
   }
 
   sampleAndGrad(wx, wy, out) {
-    const { gw, gh, light, nutrient, toxin, flowX, flowY } = this;
+    const { gw, gh, light, nutrient, toxin, venom, venomLin, flowX, flowY } = this;
     const u = Math.max(0, Math.min(gw - 1.001, (wx / this.worldW) * gw));
     const v = Math.max(0, Math.min(gh - 1.001, (wy / this.worldH) * gh));
     const x0 = u | 0;
@@ -194,6 +281,8 @@ export class EnvironmentFields {
     out.l = light[i00] * w00 + light[i10] * w10 + light[i01] * w01 + light[i11] * w11;
     out.n = nutrient[i00] * w00 + nutrient[i10] * w10 + nutrient[i01] * w01 + nutrient[i11] * w11;
     out.t = toxin[i00] * w00 + toxin[i10] * w10 + toxin[i01] * w01 + toxin[i11] * w11;
+    out.v = venom[i00] * w00 + venom[i10] * w10 + venom[i01] * w01 + venom[i11] * w11;
+    out.vLin = venomLin[i00];
     out.fx = flowX[i00] * w00 + flowX[i10] * w10 + flowX[i01] * w01 + flowX[i11] * w11;
     out.fy = flowY[i00] * w00 + flowY[i10] * w10 + flowY[i01] * w01 + flowY[i11] * w11;
 
@@ -208,7 +297,7 @@ export class EnvironmentFields {
 
   addNutrient(wx, wy, amount) {
     const idx = this._gridIndex(wx, wy);
-    this.nutrient[idx] = Math.min(2.6, this.nutrient[idx] + amount);
+    this.nutrient[idx] = Math.min(3.8, this.nutrient[idx] + amount);
   }
 
   consumeNutrient(idx, amount) {
@@ -221,7 +310,7 @@ export class EnvironmentFields {
   paintResource(wx, wy, radiusWorld, lightAmt, nutrientAmt) {
     this._paintCircle(wx, wy, radiusWorld, (idx, falloff) => {
       if (lightAmt) this.userLight[idx] = Math.min(1.4, this.userLight[idx] + lightAmt * falloff);
-      if (nutrientAmt) this.nutrient[idx] = Math.min(2.6, this.nutrient[idx] + nutrientAmt * falloff);
+      if (nutrientAmt) this.nutrient[idx] = Math.min(3.8, this.nutrient[idx] + nutrientAmt * falloff);
       this.userToxin[idx] = Math.max(0, this.userToxin[idx] - 0.2 * falloff);
     });
   }
@@ -274,6 +363,7 @@ export class EnvironmentFields {
       light: new Float32Array(this.light),
       nutrient: new Float32Array(this.nutrient),
       toxin: new Float32Array(this.toxin),
+      venom: new Float32Array(this.venom),
       userLight: new Float32Array(this.userLight),
       userToxin: new Float32Array(this.userToxin),
     };
@@ -286,10 +376,14 @@ export class EnvironmentFields {
     this.light.set(snap.light);
     this.nutrient.set(snap.nutrient);
     this.toxin.set(snap.toxin);
+    if (snap.venom) this.venom.set(snap.venom);
+    else this.venom.fill(0);
+    this.venomLin.fill(0);
     this.userLight.set(snap.userLight);
     this.userToxin.set(snap.userToxin);
     this.flowX.fill(0);
     this.flowY.fill(0);
+    this.wall.fill(0);
     return true;
   }
 }

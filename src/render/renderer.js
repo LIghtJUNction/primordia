@@ -174,28 +174,29 @@ export class PixelRenderer {
 
   _updateFieldTexture() {
     const { fields } = this.engine;
-    const { gw, gh, light, nutrient, toxin } = fields;
+    const { gw, gh, light, nutrient, toxin, venom } = fields;
     const data = this.fieldImg.data;
     const lightMode = this.options.lightMode;
 
     for (let i = 0; i < gw * gh; i++) {
       const l = Math.min(1.45, light[i]);
-      const n = Math.min(1.45, nutrient[i]);
+      const n = Math.min(2.2, nutrient[i]);
       const t = Math.min(1.35, toxin[i]);
+      const v = Math.min(1.8, venom ? venom[i] : 0);
 
       const lContour = Math.abs((l * 4.5) % 1 - 0.5) < 0.045 && l > 0.55 ? 1 : 0;
       const tContour = Math.abs((t * 4.0) % 1 - 0.5) < 0.05 && t > 0.38 ? 1 : 0;
 
       let r, g, b;
       if (lightMode) {
-        r = 242 + l * 11 - n * 24 + t * 14 - lContour * 5 + tContour * 8;
-        g = 244 + l * 9 + n * 5 - t * 38 - lContour * 4 - tContour * 14;
-        b = 248 + l * 1 + n * 4 - t * 24 - lContour * 2 - tContour * 8;
+        r = 242 + l * 11 - n * 18 + t * 14 - v * 12 - lContour * 5 + tContour * 8;
+        g = 244 + l * 9 + n * 4 - t * 38 + v * 10 - lContour * 4 - tContour * 14;
+        b = 248 + l * 1 + n * 4 - t * 24 - v * 36 - lContour * 2 - tContour * 8;
       } else {
-        // Pure deep obsidian-navy substrate so all 9 jewel pixel hues pop with maximum clarity (zero brown mud!)
-        r = 5 + l * 15 + t * 34 + n * 2 + lContour * 6 + tContour * 10;
-        g = 7 + l * 16 + n * 22 + t * 4 + lContour * 6 + tContour * 2;
-        b = 14 + l * 14 + n * 24 + t * 24 + lContour * 5 + tContour * 8;
+        // Pure deep obsidian-navy substrate; bio-venom glows crisp acid-lime inside cell-wall traps!
+        r = 5 + l * 15 + t * 34 + n * 2 + v * 34 + lContour * 6 + tContour * 10;
+        g = 7 + l * 16 + n * 18 + t * 4 + v * 58 + lContour * 6 + tContour * 2;
+        b = 14 + l * 14 + n * 20 + t * 24 - v * 6 + lContour * 5 + tContour * 8;
       }
 
       const o = i * 4;

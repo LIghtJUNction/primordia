@@ -122,8 +122,8 @@ const el = {
   orgAtomsGrid: document.getElementById('org-atoms-grid'),
   orgGen: document.getElementById('org-gen'),
   orgEnergy: document.getElementById('org-energy'),
+  orgPolicy: document.getElementById('org-policy'),
   orgNeural: document.getElementById('org-neural'),
-  orgAdh: document.getElementById('org-adh'),
   btnFollowOrg: document.getElementById('btn-follow-org'),
   btnCloneOrg: document.getElementById('btn-clone-org'),
   btnClearOrg: document.getElementById('btn-clear-org'),
@@ -1167,16 +1167,18 @@ function updateOrganismInspector(info) {
   el.orgSub.textContent = `谱系 #${info.lineageId} · ${info.size} 像素细胞`;
 
   let badges = '';
-  if (info.hasBrain) badges += `<span class="micro-tag brain">涌现神经脑</span>`;
-  if (info.hasMembrane) badges += `<span class="micro-tag armor">细胞护膜</span>`;
-  if (info.hasLeech) badges += `<span class="micro-tag embryo">吸血汲取吸盘</span>`;
-  if (info.hasJaw) badges += `<span class="micro-tag jaw">可切连利齿口器</span>`;
-  if (info.assemblingEmbryos > 0) badges += `<span class="micro-tag embryo">胚胎组装中</span>`;
-  else if (info.hasSpore) badges += `<span class="micro-tag symbio">育儿囊</span>`;
+  if (info.hasBrain) badges += `<span class="micro-tag brain">策略迭代大脑</span>`;
+  if (info.hasMembrane) badges += `<span class="micro-tag armor">微环境细胞壁</span>`;
+  if (info.hasVenom) badges += `<span class="micro-tag symbio">毒腺捕杀</span>`;
+  if (info.hasPump) badges += `<span class="micro-tag chimera">跨膜富集泵</span>`;
+  if (info.hasLeech) badges += `<span class="micro-tag embryo">汲取吸盘</span>`;
+  if (info.hasJaw) badges += `<span class="micro-tag jaw">可切连利齿</span>`;
+  if (info.assemblingEmbryos > 0) badges += `<span class="micro-tag embryo">干细胞胚胎组装中</span>`;
+  else if (info.hasStem) badges += `<span class="micro-tag">干细胞池</span>`;
   if (info.chimeric) badges += `<span class="micro-tag chimera">跨谱系嵌合</span>`;
   el.orgBadges.innerHTML = badges;
 
-  // Dynamic 9-atomic bar & active organ pills
+  // Dynamic 12-atomic bar & active organ pills
   let barHtml = '';
   let pillsHtml = '';
   for (let t = 0; t < ATOM_TYPES.length; t++) {
@@ -1192,8 +1194,8 @@ function updateOrganismInspector(info) {
 
   el.orgGen.textContent = `Gen ${info.maxGen}`;
   el.orgEnergy.textContent = info.totalEnergy.toFixed(2);
+  el.orgPolicy.textContent = `${info.policyIters} 次`;
   el.orgNeural.textContent = `${Math.round(info.neuralActivity * 100)}%`;
-  el.orgAdh.textContent = `${Math.round(info.adhesion * 100)}%`;
 
   renderer.renderOrganismPreview(el.orgPreview, info);
 }

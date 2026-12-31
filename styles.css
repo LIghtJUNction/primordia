@@ -703,8 +703,8 @@ body.theme-light .menu-overlay {
 
 .atom-legend-3x3 {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 4px 7px;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px 6px;
 }
 
 .atom-chip {
@@ -1031,16 +1031,16 @@ input[type="range"]::-moz-range-thumb {
 .ios-switch input:checked + .switch-track { background: var(--photo); }
 .ios-switch input:checked + .switch-track::before { transform: translateX(16px); }
 
-/* 10x10 Compact Interactive Chemistry Matrix */
-.matrix-wrap { display: grid; grid-template-columns: 16px repeat(10, 1fr); gap: 2.5px; align-items: center; }
-.mat-head { display: flex; align-items: center; justify-content: center; height: 16px; }
-.mat-head .dot { width: 7.5px; height: 7.5px; border-radius: 2px; }
+/* 12x12 Compact Interactive Chemistry Matrix */
+.matrix-wrap { display: grid; grid-template-columns: 14px repeat(12, 1fr); gap: 2px; align-items: center; }
+.mat-head { display: flex; align-items: center; justify-content: center; height: 14px; }
+.mat-head .dot { width: 6.5px; height: 6.5px; border-radius: 1.5px; }
 .mat-cell {
-  height: 22px;
-  border-radius: 4.5px;
+  height: 19px;
+  border-radius: 3.5px;
   border: 0.5px solid var(--border);
   font-family: inherit;
-  font-size: 8.5px;
+  font-size: 7.5px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--ink-1);

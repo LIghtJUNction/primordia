@@ -1,7 +1,7 @@
-// Core Emergent Pixel Life Engine — 10 Atomic Cell Primitives
-// Includes: Closed Armor Membranes, Switchable Cut/Relink Fang Jaws, Direct Bite-Latch Leech Siphons,
-// Digestive Guts, Energy Vaults, Visible Umbilical Embryo Assembly, and Emergent Bioelectric Brains.
-// Bounded real habitat dish — ZERO hardcoded organisms, ZERO teleported offspring.
+// Core Emergent Pixel Life Engine — 12 Strict-Locality Atomic Cell Primitives
+// ZERO god-view: ONLY Sensor perceives external gradients/neighbors; Motor, Venom & Fang are blind without Sensor/Neuron.
+// Dedicated totipotent Stem cells asymmetrically differentiate into specialized organs & visibly assemble embryos!
+// Online Reinforcement-Learning Neurons compute & iterate behavioral policies during life.
 
 import { EnvironmentFields } from './fields.js';
 import { ATOM_TYPES, DEFAULT_CONFIG, DEFAULT_MATRIX, PRESETS, cloneMatrix } from './presets.js';
@@ -9,18 +9,20 @@ import { ATOM_TYPES, DEFAULT_CONFIG, DEFAULT_MATRIX, PRESETS, cloneMatrix } from
 export const MAX_CELLS = 3600;
 export const MAX_BONDS = 4;
 export const SLOTS = 4;
-export const NUM_TYPES = 10;
+export const NUM_TYPES = 12;
 
-export const T_PHOTO = 0;
-export const T_ARMOR = 1;
-export const T_FANG = 2;
-export const T_LEECH = 3;
-export const T_DIGEST = 4;
-export const T_VAULT = 5;
-export const T_MOTOR = 6;
-export const T_SENSOR = 7;
-export const T_NEURON = 8;
-export const T_SPORE = 9;
+export const T_STEM = 0;    // Totipotent Stem Cell (asymmetric organ differentiation & visible embryo assembly)
+export const T_PHOTO = 1;   // Photosynthetic Energy Producer
+export const T_ARMOR = 2;   // Semi-Permeable Cell Wall (isolates micro-environment + 94% defense)
+export const T_PUMP = 3;    // Transmembrane Enrichment Pump + 3.5x Energy Vault
+export const T_VENOM = 4;   // Lineage-Immune Bio-Venom Gland (tactile or neural trigger only)
+export const T_FANG = 5;    // Switchable Cut / Clamp-Relink Mechanical Jaw (neural or tactile)
+export const T_LEECH = 6;   // Direct Bite-Latch Energy Siphon
+export const T_DIGEST = 7;  // Digestive Organ (absorbs enriched/venomed/torn organic matter)
+export const T_MOTOR = 8;   // Blind Muscle/Flagellum (MUST be driven by Sensor/Neuron signals!)
+export const T_SENSOR = 9;  // ONLY External Sensory Organ (local field gradients + local neighbor vision)
+export const T_NEURON = 10; // Online RL Strategy-Iterating Brain Cell
+export const T_SPORE = 11;  // Visible Umbilical Embryo Assembly Organ (buds Stem embryos)
 
 const R_MAX = 11.0;
 const R_CORE = 2.15;
@@ -35,13 +37,11 @@ export class PixelLifeEngine {
     this.matrix = cloneMatrix(DEFAULT_MATRIX);
     this.fields = new EnvironmentFields(this.worldW, this.worldH);
 
-    // Spatial hash grid
     this.gridW = Math.ceil(this.worldW / R_MAX);
     this.gridH = Math.ceil(this.worldH / R_MAX);
     this.gridHead = new Int32Array(this.gridW * this.gridH);
     this.gridNext = new Int32Array(MAX_CELLS);
 
-    // Flat Structure-of-Arrays (SoA) cell memory
     this.alive = new Uint8Array(MAX_CELLS);
     this.x = new Float32Array(MAX_CELLS);
     this.y = new Float32Array(MAX_CELLS);
@@ -53,6 +53,7 @@ export class PixelLifeEngine {
     this.fy = new Float32Array(MAX_CELLS);
 
     this.energy = new Float32Array(MAX_CELLS);
+    this.lastEnergy = new Float32Array(MAX_CELLS);
     this.age = new Float32Array(MAX_CELLS);
     this.maxAge = new Float32Array(MAX_CELLS);
     this.lineage = new Int32Array(MAX_CELLS);
@@ -62,25 +63,21 @@ export class PixelLifeEngine {
     this.neighborShield = new Float32Array(MAX_CELLS);
     this.heteroBonds = new Uint8Array(MAX_CELLS);
 
-    // Visible umbilical embryo cord (child -> parent Spore index, -1 if none)
     this.umbilicalParent = new Int32Array(MAX_CELLS);
-    // Active Leech bite-latch siphon target (Leech -> victim cell index, -1 if unlatched)
     this.leechTarget = new Int32Array(MAX_CELLS);
-    // Switchable Fang jaw state: mode 0 = Cut/Sever, mode 1 = Clamp/Relink; fangClamp = clamped target (-1 if none)
     this.fangMode = new Uint8Array(MAX_CELLS);
     this.fangClamp = new Int32Array(MAX_CELLS);
 
-    // Cached expressed phenotype
+    // Expressing atomic type: Stem cells can differentiate; somatic cells stay specialized!
     this.type = new Uint8Array(MAX_CELLS);
     this.pAdhesion = new Float32Array(MAX_CELLS);
     this.pDiffProb = new Float32Array(MAX_CELLS);
 
-    // 4-slot developmental genome per cell
+    // 4-slot developmental organ blueprint per genome (which 4 differentiated organs this lineage's Stem cells build!)
     this.gType = new Uint8Array(MAX_CELLS * SLOTS);
     this.gAdhesion = new Float32Array(MAX_CELLS * SLOTS);
     this.gDiffProb = new Float32Array(MAX_CELLS * SLOTS);
 
-    // Genome-wide structural, reproductive & pigment traits
     this.gValence = new Uint8Array(MAX_CELLS);
     this.gBondLen = new Float32Array(MAX_CELLS);
     this.gKinBias = new Float32Array(MAX_CELLS);
@@ -89,37 +86,41 @@ export class PixelLifeEngine {
     this.gSense = new Float32Array(MAX_CELLS);
     this.gHueShift = new Float32Array(MAX_CELLS);
 
-    // Evolvable Synaptic Weights (for emergent Neuron brains!)
+    // Evolvable + Online-Learnable Synaptic Policy Weights (RL Brain!)
     this.gSynGain = new Float32Array(MAX_CELLS);
     this.gSynMem = new Float32Array(MAX_CELLS);
     this.gSynTurn = new Float32Array(MAX_CELLS);
     this.gSynBias = new Float32Array(MAX_CELLS);
+    this.gLearnRate = new Float32Array(MAX_CELLS);
 
-    // Live Bioelectric Neural State
+    // Live Bioelectric Neural State + RL Strategy Iteration State
     this.sigA = new Float32Array(MAX_CELLS);
     this.sigX = new Float32Array(MAX_CELLS);
     this.sigY = new Float32Array(MAX_CELLS);
     this.mem = new Float32Array(MAX_CELLS);
+    this.elig = new Float32Array(MAX_CELLS);
+    this.expTurn = new Float32Array(MAX_CELLS);
+    this.policyIters = new Int32Array(MAX_CELLS);
 
-    // Per-tick synaptic & sensory scratch
+    // Per-tick local-only scratch buffers
     this._inA = new Float32Array(MAX_CELLS);
     this._inX = new Float32Array(MAX_CELLS);
     this._inY = new Float32Array(MAX_CELLS);
     this._inN = new Uint8Array(MAX_CELLS);
     this._senseX = new Float32Array(MAX_CELLS);
     this._senseY = new Float32Array(MAX_CELLS);
+    this._bodyDirX = new Float32Array(MAX_CELLS);
+    this._bodyDirY = new Float32Array(MAX_CELLS);
+    this._touchForeign = new Uint8Array(MAX_CELLS); // Strictly tactile contact (d < R_BITE) only!
 
-    // Symmetric physical bond graph
     this.bondPeer = new Int32Array(MAX_CELLS * MAX_BONDS);
     this.bondCount = new Uint8Array(MAX_CELLS);
 
-    // Visual flash feedback
     this.flash = new Float32Array(MAX_CELLS);
-
     this.freeStack = new Int32Array(MAX_CELLS);
     this.freeTop = 0;
 
-    this._env = { l: 0, n: 0, t: 0, fx: 0, fy: 0, glx: 0, gly: 0, gnx: 0, gny: 0, gtx: 0, gty: 0, idx: 0 };
+    this._env = { l: 0, n: 0, t: 0, v: 0, vLin: 0, fx: 0, fy: 0, glx: 0, gly: 0, gnx: 0, gny: 0, gtx: 0, gty: 0, idx: 0 };
 
     this.aliveCount = 0;
     this.bondTotal = 0;
@@ -170,6 +171,9 @@ export class PixelLifeEngine {
     this.sigX.fill(0);
     this.sigY.fill(0);
     this.mem.fill(0);
+    this.elig.fill(0);
+    this.expTurn.fill(0);
+    this.policyIters.fill(0);
     for (let i = 0; i < MAX_CELLS; i++) {
       this.freeStack[i] = MAX_CELLS - 1 - i;
     }
@@ -183,7 +187,7 @@ export class PixelLifeEngine {
     this.deathsTotal = 0;
   }
 
-  seedRandomSoup(count = 540) {
+  seedRandomSoup(count = 560) {
     const pad = 10;
     for (let k = 0; k < count; k++) {
       this.spawnPrimordialCell(
@@ -193,6 +197,7 @@ export class PixelLifeEngine {
     }
   }
 
+  // Primordial cells start as totipotent Stem cells (or occasional specialized single cells) carrying 4 organ genes!
   spawnPrimordialCell(wx, wy, forcedType = -1) {
     const i = this._allocCell();
     if (i < 0) return -1;
@@ -203,7 +208,8 @@ export class PixelLifeEngine {
     this.prevY[i] = this.y[i];
     this.vx[i] = (Math.random() - 0.5) * 1.4;
     this.vy[i] = (Math.random() - 0.5) * 1.4;
-    this.energy[i] = 0.78 + Math.random() * 0.44;
+    this.energy[i] = 0.84 + Math.random() * 0.42;
+    this.lastEnergy[i] = this.energy[i];
     this.age[i] = 0;
     this.maxAge[i] = 2800 + Math.random() * 1800;
     this.lineage[i] = this.nextLineageId++;
@@ -218,42 +224,47 @@ export class PixelLifeEngine {
     this.sigX[i] = 0;
     this.sigY[i] = 0;
     this.mem[i] = 0;
+    this.elig[i] = 0;
+    this.expTurn[i] = (Math.random() - 0.5) * 0.5;
+    this.policyIters[i] = 0;
 
-    // Distinct 4-slot developmental genome across all 10 atomic primitives
+    // 4-slot organ differentiation blueprint (organs 1..11)
     const used = new Set();
     for (let s = 0; s < SLOTS; s++) {
       const idx = i * SLOTS + s;
       let t;
-      if (s === 0 && forcedType >= 0) {
-        t = forcedType;
-      } else if (s === 0 && Math.random() < 0.28) {
-        t = Math.random() < 0.58 ? T_PHOTO : (Math.random() < 0.5 ? T_DIGEST : T_VAULT);
+      if (s === 0 && Math.random() < 0.42) {
+        t = Math.random() < 0.52 ? T_PHOTO : (Math.random() < 0.5 ? T_DIGEST : T_PUMP);
       } else {
-        for (let tries = 0; tries < 5; tries++) {
-          t = (Math.random() * NUM_TYPES) | 0;
+        for (let tries = 0; tries < 6; tries++) {
+          t = 1 + ((Math.random() * (NUM_TYPES - 1)) | 0);
           if (!used.has(t)) break;
         }
       }
       used.add(t);
       this.gType[idx] = t;
-      this.gAdhesion[idx] = 0.36 + Math.random() * 0.64;
-      this.gDiffProb[idx] = 0.38 + Math.random() * 0.52;
+      this.gAdhesion[idx] = 0.42 + Math.random() * 0.58;
+      this.gDiffProb[idx] = 0.52 + Math.random() * 0.42;
     }
 
     this.gValence[i] = 2 + ((Math.random() * 3) | 0);
     this.gBondLen[i] = 2.25 + Math.random() * 0.75;
-    this.gKinBias[i] = 0.30 + Math.random() * 0.65;
-    this.gAsym[i] = (Math.random() - 0.5) * 0.65;
+    this.gKinBias[i] = 0.32 + Math.random() * 0.62;
+    this.gAsym[i] = (Math.random() - 0.5) * 0.62;
     this.gBudSize[i] = 2 + ((Math.random() * 2) | 0);
     this.gSense[i] = Math.random();
-    this.gHueShift[i] = (Math.random() - 0.5) * 40;
+    this.gHueShift[i] = (Math.random() - 0.5) * 32;
 
     this.gSynGain[i] = (Math.random() - 0.25) * 2.6;
     this.gSynMem[i] = (Math.random() - 0.4) * 1.6;
     this.gSynTurn[i] = (Math.random() - 0.5) * Math.PI * 1.2;
     this.gSynBias[i] = (Math.random() - 0.5) * 0.7;
+    this.gLearnRate[i] = 0.08 + Math.random() * 0.28;
 
-    this._syncPhenotype(i);
+    // 72% of primordial seeds start as totipotent Stem cells ready to differentiate into organs!
+    this.type[i] = forcedType >= 0 ? forcedType : (Math.random() < 0.72 ? T_STEM : this.gType[i * SLOTS]);
+    this.pAdhesion[i] = this.gAdhesion[i * SLOTS];
+    this.pDiffProb[i] = this.gDiffProb[i * SLOTS];
     return i;
   }
 
@@ -265,8 +276,7 @@ export class PixelLifeEngine {
     const W = this.worldW;
     const H = this.worldH;
 
-    let sumDx = 0;
-    let sumDy = 0;
+    let sumDx = 0, sumDy = 0;
     const offsets = [];
     for (let k = 0; k < cellIndices.length; k++) {
       const ci = cellIndices[k];
@@ -296,11 +306,15 @@ export class PixelLifeEngine {
       this.vx[ni] = this.vx[oi] * 0.5;
       this.vy[ni] = this.vy[oi] * 0.5;
       this.energy[ni] = Math.max(0.80, this.energy[oi]);
+      this.lastEnergy[ni] = this.energy[ni];
       this.age[ni] = 0;
       this.maxAge[ni] = 2800 + Math.random() * 1800;
       this.lineage[ni] = newLineage;
       this.generation[ni] = this.generation[oi];
       this.slot[ni] = this.slot[oi];
+      this.type[ni] = this.type[oi];
+      this.pAdhesion[ni] = this.pAdhesion[oi];
+      this.pDiffProb[ni] = this.pDiffProb[oi];
       this.umbilicalParent[ni] = -1;
       this.leechTarget[ni] = -1;
       this.fangMode[ni] = 0;
@@ -310,6 +324,7 @@ export class PixelLifeEngine {
       this.sigX[ni] = this.sigX[oi];
       this.sigY[ni] = this.sigY[oi];
       this.mem[ni] = this.mem[oi];
+      this.policyIters[ni] = this.policyIters[oi];
 
       for (let s = 0; s < SLOTS; s++) {
         const dst = ni * SLOTS + s;
@@ -329,7 +344,7 @@ export class PixelLifeEngine {
       this.gSynMem[ni] = this.gSynMem[oi];
       this.gSynTurn[ni] = this.gSynTurn[oi];
       this.gSynBias[ni] = this.gSynBias[oi];
-      this._syncPhenotype(ni);
+      this.gLearnRate[ni] = this.gLearnRate[oi];
 
       map.set(oi, ni);
       spawned.push(ni);
@@ -382,25 +397,13 @@ export class PixelLifeEngine {
     this.leechTarget[i] = -1;
     this.fangClamp[i] = -1;
 
-    const residual = 0.38 + Math.max(0, this.energy[i]) * 0.76;
+    const residual = 0.42 + Math.max(0, this.energy[i]) * 0.80;
     this.fields.addNutrient(this.x[i], this.y[i], residual);
 
     this.alive[i] = 0;
     this.aliveCount--;
     this.deathsTotal++;
     this.freeStack[this.freeTop++] = i;
-  }
-
-  _syncPhenotype(i) {
-    const idx = i * SLOTS + this.slot[i];
-    const nextT = this.gType[idx];
-    if (this.type[i] !== nextT) {
-      if (this.type[i] === T_LEECH) this.leechTarget[i] = -1;
-      if (this.type[i] === T_FANG) this.fangClamp[i] = -1;
-    }
-    this.type[i] = nextT;
-    this.pAdhesion[i] = this.gAdhesion[idx];
-    this.pDiffProb[i] = this.gDiffProb[idx];
   }
 
   _areBonded(a, b) {
@@ -421,8 +424,7 @@ export class PixelLifeEngine {
 
     const baseA = a * MAX_BONDS;
     const baseB = b * MAX_BONDS;
-    let slotA = -1;
-    let slotB = -1;
+    let slotA = -1, slotB = -1;
     for (let k = 0; k < MAX_BONDS; k++) {
       if (slotA < 0 && this.bondPeer[baseA + k] < 0) slotA = k;
       if (slotB < 0 && this.bondPeer[baseB + k] < 0) slotB = k;
@@ -457,7 +459,7 @@ export class PixelLifeEngine {
     return false;
   }
 
-  // Visible Pixel-by-Pixel Physical Assembly (ZERO teleportation!)
+  // Stem-Cell Asymmetric Differentiation + Visible Umbilical Embryo Assembly!
   _divideCell(parent) {
     const child = this._allocCell();
     if (child < 0) return -1;
@@ -466,8 +468,7 @@ export class PixelLifeEngine {
     const H = this.worldH;
     const pType = this.type[parent];
 
-    let outX = 0;
-    let outY = 0;
+    let outX = 0, outY = 0;
     const baseP = parent * MAX_BONDS;
     for (let b = 0; b < MAX_BONDS; b++) {
       const peer = this.bondPeer[baseP + b];
@@ -489,7 +490,7 @@ export class PixelLifeEngine {
     this.vy[child] = this.vy[parent];
 
     if (pType === T_SPORE) {
-      const give = Math.min(0.92, this.energy[parent] * 0.55);
+      const give = Math.min(0.95, this.energy[parent] * 0.56);
       this.energy[parent] -= give * 0.94;
       this.energy[child] = give;
     } else {
@@ -497,6 +498,7 @@ export class PixelLifeEngine {
       this.energy[parent] = halfE;
       this.energy[child] = halfE;
     }
+    this.lastEnergy[child] = this.energy[child];
 
     this.age[child] = 0;
     this.maxAge[child] = 2800 + Math.random() * 1800;
@@ -510,16 +512,19 @@ export class PixelLifeEngine {
     this.sigX[child] = 0;
     this.sigY[child] = 0;
     this.mem[child] = 0;
+    this.elig[child] = 0;
+    this.expTurn[child] = (Math.random() - 0.5) * 0.5;
+    this.policyIters[child] = (this.policyIters[parent] * 0.5) | 0;
 
-    // Copy & mutate 4-slot genome
+    // Copy & mutate 4-slot organ genome
     const mut = this.config.mutationRate;
     const mutStd = mut * 0.42;
     for (let s = 0; s < SLOTS; s++) {
       const pIdx = parent * SLOTS + s;
       const cIdx = child * SLOTS + s;
       let t = this.gType[pIdx];
-      if (Math.random() < mut * 0.32) {
-        t = (Math.random() * NUM_TYPES) | 0;
+      if (Math.random() < mut * 0.34) {
+        t = 1 + ((Math.random() * (NUM_TYPES - 1)) | 0);
       }
       this.gType[cIdx] = t;
 
@@ -556,44 +561,77 @@ export class PixelLifeEngine {
     this.gSense[child] = sense;
 
     let hueS = this.gHueShift[parent];
-    if (Math.random() < mut * 0.7) hueS = Math.max(-22, Math.min(22, hueS + (Math.random() - 0.5) * 9));
+    if (Math.random() < mut * 0.7) hueS = Math.max(-20, Math.min(20, hueS + (Math.random() - 0.5) * 8));
     this.gHueShift[child] = hueS;
 
     let sg = this.gSynGain[parent];
     let sm = this.gSynMem[parent];
     let st = this.gSynTurn[parent];
     let sb = this.gSynBias[parent];
-    if (Math.random() < mut * 0.65) sg = Math.max(-2.6, Math.min(2.6, sg + (Math.random() - 0.5) * 0.7));
-    if (Math.random() < mut * 0.65) sm = Math.max(-1.4, Math.min(1.4, sm + (Math.random() - 0.5) * 0.5));
-    if (Math.random() < mut * 0.65) {
-      st += (Math.random() - 0.5) * 0.9;
+    let lr = this.gLearnRate[parent];
+    if (Math.random() < mut * 0.55) sg = Math.max(-2.6, Math.min(2.6, sg + (Math.random() - 0.5) * 0.6));
+    if (Math.random() < mut * 0.55) sm = Math.max(-1.4, Math.min(1.4, sm + (Math.random() - 0.5) * 0.45));
+    if (Math.random() < mut * 0.55) {
+      st += (Math.random() - 0.5) * 0.8;
       if (st > Math.PI) st -= Math.PI * 2;
       else if (st < -Math.PI) st += Math.PI * 2;
     }
-    if (Math.random() < mut * 0.65) sb = Math.max(-0.85, Math.min(0.85, sb + (Math.random() - 0.5) * 0.35));
+    if (Math.random() < mut * 0.55) sb = Math.max(-0.85, Math.min(0.85, sb + (Math.random() - 0.5) * 0.32));
+    if (Math.random() < mut * 0.45) lr = Math.max(0.02, Math.min(0.42, lr + (Math.random() - 0.5) * 0.08));
     this.gSynGain[child] = sg;
     this.gSynMem[child] = sm;
     this.gSynTurn[child] = st;
     this.gSynBias[child] = sb;
+    this.gLearnRate[child] = lr;
 
+    // --- Stem-Cell Differentiation Logic (Zero hardcoding!) ---
     if (pType === T_SPORE) {
+      // Spore buds a totipotent Pearl-White Stem embryo attached via visible umbilical cord!
       this.slot[child] = 0;
-      this._syncPhenotype(child);
+      this.type[child] = T_STEM;
+      this.pAdhesion[child] = this.gAdhesion[child * SLOTS];
+      this.pDiffProb[child] = this.gDiffProb[child * SLOTS];
       if (this._addBond(parent, child)) {
         this.umbilicalParent[child] = parent;
       }
+    } else if (pType === T_STEM) {
+      // Asymmetric Stem-Cell Division!
+      // Parent advances its internal developmental counter; child either stays Stem (expanding stem pool)
+      // OR differentiates into one of the 4 evolved organ slots (influenced by local bond/neural cue!).
+      const nextSlot = (this.slot[parent] + 1) % SLOTS;
+      this.slot[parent] = nextSlot;
+
+      let chosenSlot = nextSlot;
+      // If bonded to an active Neuron, brain signal can bias which organ slot the Stem differentiates into!
+      if (this._inN[parent] > 0) {
+        const sig = this._inA[parent] / this._inN[parent];
+        if (sig > 0.35) chosenSlot = 2;
+        else if (sig < -0.35) chosenSlot = 1;
+      }
+
+      const staysStem = Math.random() > this.pDiffProb[parent];
+      this.slot[child] = chosenSlot;
+      this.type[child] = staysStem ? T_STEM : this.gType[child * SLOTS + chosenSlot];
+      this.pAdhesion[child] = this.gAdhesion[child * SLOTS + chosenSlot];
+      this.pDiffProb[child] = this.gDiffProb[child * SLOTS + chosenSlot];
+
+      const bondAffinity = 0.5 * (this.pAdhesion[parent] + this.pAdhesion[child]) + 0.14;
+      if (this.umbilicalParent[parent] >= 0 || Math.random() < Math.min(0.96, bondAffinity)) {
+        this._addBond(parent, child);
+      }
     } else {
-      const pSlot = this.slot[parent];
-      const diffChance = this.pDiffProb[parent];
-      this.slot[child] = Math.random() < diffChance ? (pSlot + 1) % SLOTS : pSlot;
-      this._syncPhenotype(child);
+      // Differentiated somatic cells divide conservatively: usually same tissue type (or rare dedifferentiation to Stem)
+      const dediff = Math.random() < 0.22;
+      this.slot[child] = this.slot[parent];
+      this.type[child] = dediff ? T_STEM : pType;
+      this.pAdhesion[child] = this.pAdhesion[parent];
+      this.pDiffProb[child] = this.pDiffProb[parent];
 
       let bondAffinity = 0.5 * (this.pAdhesion[parent] + this.pAdhesion[child]);
-      const ct = this.type[child];
-      if (ct === T_ARMOR || ct === T_NEURON || ct === T_VAULT || ct === T_DIGEST || ct === T_LEECH) {
-        bondAffinity = Math.min(0.98, bondAffinity + 0.14);
+      if (pType === T_ARMOR || pType === T_PUMP || pType === T_NEURON || pType === T_DIGEST) {
+        bondAffinity = Math.min(0.96, bondAffinity + 0.12);
       }
-      if (this.umbilicalParent[parent] >= 0 || (bondAffinity > 0.28 && Math.random() < Math.min(0.96, bondAffinity * 1.18))) {
+      if (bondAffinity > 0.28 && Math.random() < Math.min(0.95, bondAffinity * 1.15)) {
         this._addBond(parent, child);
       }
     }
@@ -609,10 +647,8 @@ export class PixelLifeEngine {
     const gw = this.gridW;
     const gh = this.gridH;
 
-    // 1. Step bounded environment PDE fields
-    this.fields.step(dt, this.config);
-
-    // 2. Rebuild spatial hash & reset per-tick accumulators
+    // 1. Stamp semi-permeable Cell Wall barrier mask & build spatial hash
+    this.fields.clearWallMask();
     this.gridHead.fill(-1);
     const invCell = 1 / R_MAX;
     for (let i = 0; i < MAX_CELLS; i++) {
@@ -628,7 +664,14 @@ export class PixelLifeEngine {
       this._inN[i] = 0;
       this._senseX[i] = 0;
       this._senseY[i] = 0;
+      this._bodyDirX[i] = 0;
+      this._bodyDirY[i] = 0;
+      this._touchForeign[i] = 0;
       if (this.flash[i] > 0) this.flash[i] = Math.max(0, this.flash[i] - dt * 1.9);
+
+      if (this.type[i] === T_ARMOR) {
+        this.fields.stampWall(this.x[i], this.y[i]);
+      }
 
       let gx = (this.x[i] * invCell) | 0;
       let gy = (this.y[i] * invCell) | 0;
@@ -641,7 +684,10 @@ export class PixelLifeEngine {
       this.gridHead[b] = i;
     }
 
-    // 3. Pairwise repulsion, 10x10 forces, Leech biting, Switchable Fang Cut/Relink, Digest & Sensor vision
+    // 2. Step bounded PDE fields with live Cell Wall diffusion isolation
+    this.fields.step(dt, this.config);
+
+    // 3. Pairwise local physics, STRICT Sensor-only vision, tactile Venom/Fang/Leech/Digest
     const M = this.matrix;
     const forceScale = this.config.forceScale * 14.5;
     const rMax2 = R_MAX * R_MAX;
@@ -665,7 +711,8 @@ export class PixelLifeEngine {
           const isFang = ti === T_FANG;
           const isLeech = ti === T_LEECH;
           const isDigest = ti === T_DIGEST;
-          const thrustGain = ti === T_MOTOR ? 1.38 : (isFang || isLeech) ? 1.20 : 0.84;
+          const isVenom = ti === T_VENOM;
+          const thrustGain = ti === T_MOTOR ? 1.38 : (isFang || isLeech) ? 1.18 : 0.84;
 
           for (let oy = -1; oy <= 1; oy++) {
             const ny = gy + oy;
@@ -691,19 +738,23 @@ export class PixelLifeEngine {
                       this.density[i] += 1 - d / 5.6;
                     }
 
-                    // Sensor vision: detects Fangs/Leeches (danger) & energy-rich prey (opportunity)
+                    // STRICT LOCAL SENSING: ONLY Sensor cells perceive neighbors beyond tactile contact!
                     if (isSensor && linI !== this.lineage[j]) {
                       const weight = 1 - d / R_MAX;
-                      if (tj === T_FANG || tj === T_LEECH) {
-                        this._senseX[i] -= ux * weight * 1.65;
-                        this._senseY[i] -= uy * weight * 1.65;
-                      } else if (tj === T_PHOTO || tj === T_VAULT || tj === T_SPORE) {
-                        this._senseX[i] += ux * weight * 0.72;
-                        this._senseY[i] += uy * weight * 0.72;
+                      if (tj === T_FANG || tj === T_LEECH || tj === T_VENOM) {
+                        this._senseX[i] -= ux * weight * 1.75;
+                        this._senseY[i] -= uy * weight * 1.75;
+                      } else if (tj === T_PHOTO || tj === T_PUMP || tj === T_STEM || tj === T_SPORE) {
+                        this._senseX[i] += ux * weight * 0.78;
+                        this._senseY[i] += uy * weight * 0.78;
                       }
                     }
 
-                    // Steric core repulsion
+                    // Venom ONLY detects direct physical touch (d < R_BITE) — zero god-view!
+                    if (isVenom && d2 < rBite2 && linI !== this.lineage[j]) {
+                      this._touchForeign[i] = 1;
+                    }
+
                     if (d < rCore) {
                       const rep = ((rCore - d) / rCore) * 42.0;
                       this.fx[i] -= ux * rep;
@@ -718,19 +769,21 @@ export class PixelLifeEngine {
                       }
                     }
 
-                    // Spontaneous adhesion / membrane sealing / jaw & neural wiring
+                    // Adhesion / Cell-Wall Sealing / Organ Pairing
                     if (i < j && d2 < rBond2) {
                       if (this.bondCount[i] < this.gValence[i] && this.bondCount[j] < this.gValence[j]) {
                         const sameLin = linI === this.lineage[j];
                         const kinFactor = sameLin
                           ? 1.0
-                          : 0.28 + 0.72 * (1 - this.gKinBias[i]) * (1 - this.gKinBias[j]);
+                          : 0.26 + 0.74 * (1 - this.gKinBias[i]) * (1 - this.gKinBias[j]);
                         let structBonus = 0;
-                        if (ti === T_ARMOR && tj === T_ARMOR) structBonus = 0.30;
-                        else if ((isFang && (tj === T_DIGEST || tj === T_LEECH)) || (tj === T_FANG && (isDigest || isLeech))) {
+                        if (ti === T_ARMOR && (tj === T_ARMOR || tj === T_PUMP)) structBonus = 0.30;
+                        else if ((isVenom && (tj === T_DIGEST || tj === T_ARMOR)) || (tj === T_VENOM && (isDigest || ti === T_ARMOR))) {
                           structBonus = 0.24;
-                        } else if ((ti === T_NEURON || tj === T_NEURON) && (ti === T_SENSOR || tj === T_SENSOR || ti === T_MOTOR || tj === T_MOTOR || ti === T_FANG || tj === T_FANG || ti === tj)) {
-                          structBonus = 0.20;
+                        } else if ((isFang && (tj === T_DIGEST || tj === T_LEECH)) || (tj === T_FANG && (isDigest || isLeech))) {
+                          structBonus = 0.24;
+                        } else if ((ti === T_NEURON || tj === T_NEURON) && (ti === T_SENSOR || tj === T_SENSOR || ti === T_MOTOR || tj === T_MOTOR || ti === T_FANG || tj === T_FANG || ti === T_VENOM || tj === T_VENOM || ti === T_STEM || tj === T_STEM || ti === tj)) {
+                          structBonus = 0.24;
                         }
                         const adh = (0.5 * (this.pAdhesion[i] + this.pAdhesion[j]) + structBonus) * kinFactor;
                         if (adh > 0.35 && Math.random() < adh * 0.26) {
@@ -739,33 +792,27 @@ export class PixelLifeEngine {
                       }
                     }
 
-                    // --- Atomic Leech Bite-Latch Siphon ---
-                    // Directly bites onto any unbonded non-kin organism & latches to drain its energy!
+                    // Leech Bite-Latch (direct tactile contact)
                     if (isLeech && this.leechTarget[i] < 0 && d2 < rBite2 && linI !== this.lineage[j] && !this._areBonded(i, j)) {
                       this.leechTarget[i] = j;
                       this.flash[i] = Math.max(this.flash[i], 0.55);
                       this.flash[j] = Math.max(this.flash[j], 0.55);
                     }
 
-                    // --- Atomic Switchable Fang (Mode 0 = Cut/Sever | Mode 1 = Clamp/Relink) ---
+                    // Switchable Fang (Cut / Clamp-Relink, strictly tactile or neural!)
                     if (isFang && d2 < rBite2) {
                       if (this.fangMode[i] === 1) {
-                        // CLAMP / RE-LINK MODE:
-                        // 1) Reconnect detached kin limbs immediately!
                         if (linI === this.lineage[j] && !this._areBonded(i, j)) {
                           if (this._addBond(i, j)) {
                             this.flash[i] = 0.7;
                             this.flash[j] = 0.7;
                           }
                         } else if (linI !== this.lineage[j] && this.fangClamp[i] < 0 && !this._areBonded(i, j)) {
-                          // 2) Clamp onto non-kin prey to hold it still for Leech/Digest!
                           this.fangClamp[i] = j;
                           this.flash[i] = 0.65;
                           this.flash[j] = 0.55;
                         }
                       } else if (linI !== this.lineage[j] && !this._areBonded(i, j)) {
-                        // CUT / SEVER MODE:
-                        // Pierces 68% of Armor, tears nutrients loose, cuts enemy bonds AND cuts Leech parasites off!
                         const def = tj === T_ARMOR ? 0.32 : Math.min(0.44, this.neighborShield[j] * 0.22);
                         const dmg = 2.6 * dt * (1 - def);
                         const torn = Math.min(this.energy[j], dmg);
@@ -776,12 +823,10 @@ export class PixelLifeEngine {
                           this.flash[i] = Math.max(this.flash[i], 0.55);
                           this.flash[j] = Math.max(this.flash[j], 0.72);
                         }
-                        // Sever Leech parasite latch if j is a parasite biting someone!
                         if (tj === T_LEECH && this.leechTarget[j] >= 0) {
                           this.leechTarget[j] = -1;
                           this.flash[i] = 0.85;
                         }
-                        // Cut one of victim's physical bonds (dismemberment!)
                         if (this.bondCount[j] > 0 && Math.random() < (this.energy[j] < 0.55 ? 0.14 : 0.04)) {
                           const bBase = j * MAX_BONDS;
                           for (let kb = 0; kb < MAX_BONDS; kb++) {
@@ -795,7 +840,7 @@ export class PixelLifeEngine {
                       }
                     }
 
-                    // --- Atomic Digest Contact Absorption (soft non-kin) ---
+                    // Soft Digest Contact
                     if (isDigest && d2 < rBite2 && linI !== this.lineage[j] && !this._areBonded(i, j)) {
                       const def = tj === T_ARMOR ? 0.94 : Math.min(0.84, this.neighborShield[j] * 0.44);
                       const dmg = 1.45 * dt * (1 - def);
@@ -818,7 +863,7 @@ export class PixelLifeEngine {
       }
     }
 
-    // 4. Bonded Springs, Umbilical Assembly, Heterotypic Synergy, Armor Buffering & Neural Conduction
+    // 4. Bonded Springs, Umbilical Assembly, Pump Transport, Wall Buffering & Neural Conduction
     const baseShare = this.config.energyShare * 2.25 * dt;
     const kSpring = 26.5;
     const kDamp = 3.4;
@@ -842,7 +887,6 @@ export class PixelLifeEngine {
           continue;
         }
 
-        // Visible umbilical embryo release once embryo has assembled >= gBudSize internal bonds!
         const jIsEmbryoOfI = this.umbilicalParent[j] === i;
         const iIsEmbryoOfJ = this.umbilicalParent[i] === j;
         if (jIsEmbryoOfI && this.bondCount[j] >= this.gBudSize[j] + 1) {
@@ -869,8 +913,12 @@ export class PixelLifeEngine {
         this.fx[j] -= fx;
         this.fy[j] -= fy;
 
-        const tj = this.type[j];
+        this._bodyDirX[i] += ux;
+        this._bodyDirY[i] += uy;
+        this._bodyDirX[j] -= ux;
+        this._bodyDirY[j] -= uy;
 
+        const tj = this.type[j];
         if (tj === T_ARMOR) this.neighborShield[i] += 1.0;
         if (ti === T_ARMOR) this.neighborShield[j] += 1.0;
         if (ti !== tj) {
@@ -878,23 +926,23 @@ export class PixelLifeEngine {
           this.heteroBonds[j]++;
         }
 
-        // Heterotypic energy sharing + Vault pumping + Leech inflow distribution
-        const hasVault = ti === T_VAULT || tj === T_VAULT;
-        const heteroBoost = ti !== tj ? 1.48 : 0.82;
-        const rate = baseShare * (hasVault ? 2.2 : 1.0) * heteroBoost;
-        const fillI = ti === T_VAULT ? this.energy[i] * 0.42 : this.energy[i];
-        const fillJ = tj === T_VAULT ? this.energy[j] * 0.42 : this.energy[j];
+        // Pump acts as both vascular heart & 3.5x energy storage vault!
+        const hasPump = ti === T_PUMP || tj === T_PUMP;
+        const heteroBoost = ti !== tj ? 1.50 : 0.82;
+        const rate = baseShare * (hasPump ? 2.4 : 1.0) * heteroBoost;
+        const fillI = ti === T_PUMP ? this.energy[i] * 0.42 : this.energy[i];
+        const fillJ = tj === T_PUMP ? this.energy[j] * 0.42 : this.energy[j];
         let dE = (fillI - fillJ) * rate;
 
-        if (jIsEmbryoOfI && this.energy[i] > 0.55) dE += 0.28 * dt;
-        else if (iIsEmbryoOfJ && this.energy[j] > 0.55) dE -= 0.28 * dt;
-        else if (tj === T_SPORE && this.energy[i] > 0.82) dE += 0.12 * dt;
-        else if (ti === T_SPORE && this.energy[j] > 0.82) dE -= 0.12 * dt;
+        if (jIsEmbryoOfI && this.energy[i] > 0.55) dE += 0.30 * dt;
+        else if (iIsEmbryoOfJ && this.energy[j] > 0.55) dE -= 0.30 * dt;
+        else if ((tj === T_SPORE || tj === T_STEM) && this.energy[i] > 0.85) dE += 0.10 * dt;
+        else if ((ti === T_SPORE || ti === T_STEM) && this.energy[j] > 0.85) dE -= 0.10 * dt;
 
         this.energy[i] -= dE;
         this.energy[j] += dE;
 
-        // Bioelectric neural conduction
+        // Bioelectric Signal Conduction: ONLY Sensor & Neuron originate/relay neural signals!
         if (ti === T_SENSOR || ti === T_NEURON) {
           this._inA[j] += this.sigA[i];
           this._inX[j] += this.sigX[i];
@@ -910,11 +958,10 @@ export class PixelLifeEngine {
       }
     }
 
-    // 4b. Active Leech Siphon Tethers & Fang Mechanical Clamps (direct bite-latch mechanics!)
+    // 4b. Active Leech Siphons & Switchable Fang Clamps
     for (let i = 0; i < MAX_CELLS; i++) {
       if (!this.alive[i]) continue;
 
-      // Active Leech Siphon Drain
       if (this.type[i] === T_LEECH && this.leechTarget[i] >= 0) {
         const tgt = this.leechTarget[i];
         if (!this.alive[tgt] || this.lineage[tgt] === this.lineage[i]) {
@@ -923,12 +970,10 @@ export class PixelLifeEngine {
           const dx = this.x[tgt] - this.x[i];
           const dy = this.y[tgt] - this.y[i];
           const d = Math.sqrt(dx * dx + dy * dy) + 1e-6;
-          // Detach if ripped away or commanded by negative neural pulse
           const neuralRelease = this._inN[i] > 0 && this._inA[i] / this._inN[i] < -0.58;
           if (d > 7.6 || neuralRelease) {
             this.leechTarget[i] = -1;
           } else {
-            // Elastic bite tether — Leech physically rides/drags its host!
             const ux = dx / d;
             const uy = dy / d;
             const fLatch = (d - 2.2) * 30.0;
@@ -939,10 +984,7 @@ export class PixelLifeEngine {
             this.fx[tgt] -= fx * 0.7;
             this.fy[tgt] -= fy * 0.7;
 
-            // Direct energy siphon straight out of victim's internal pool!
-            const def = this.type[tgt] === T_ARMOR
-              ? 0.62
-              : Math.min(0.45, this.neighborShield[tgt] * 0.22);
+            const def = this.type[tgt] === T_ARMOR ? 0.62 : Math.min(0.45, this.neighborShield[tgt] * 0.22);
             const drain = Math.min(this.energy[tgt], 2.45 * dt * (1 - def));
             if (drain > 0) {
               this.energy[tgt] -= drain;
@@ -956,13 +998,12 @@ export class PixelLifeEngine {
         }
       }
 
-      // Active Switchable Fang Clamp & Neural Mode Switching
+      // Fang mode is strictly driven by bonded Neuron/Sensor signals (no god-view!)
       if (this.type[i] === T_FANG) {
         if (this._inN[i] > 0) {
           const avgA = this._inA[i] / this._inN[i];
-          if (avgA > 0.12) this.fangMode[i] = 1;       // Neural excitation -> CLAMP / RE-LINK mode!
-          else if (avgA < -0.12) this.fangMode[i] = 0; // Neural inhibition -> CUT / RELEASE mode!
-          // Emergency neural self-cut: drop a weak/trapped bond if strongly inhibited
+          if (avgA > 0.12) this.fangMode[i] = 1;
+          else if (avgA < -0.12) this.fangMode[i] = 0;
           if (avgA < -0.72 && this.bondCount[i] > 1 && (this.tick + i) % 15 === 0) {
             const bBase = i * MAX_BONDS;
             for (let kb = 0; kb < MAX_BONDS; kb++) {
@@ -974,15 +1015,15 @@ export class PixelLifeEngine {
               }
             }
           }
-        } else if ((this.tick + i) % 24 === 0) {
-          // Pre-neural reflex: alternate Clamp (to grab prey/repair) vs Cut (to tear/release)
-          this.fangMode[i] = this.energy[i] < 0.78 ? 1 : 0;
+        } else {
+          // Blind un-wired Fang stays in tactile Cut mode
+          this.fangMode[i] = 0;
         }
 
         if (this.fangClamp[i] >= 0) {
           const tgt = this.fangClamp[i];
           if (this.fangMode[i] === 0 || !this.alive[tgt]) {
-            this.fangClamp[i] = -1; // Released / cut!
+            this.fangClamp[i] = -1;
           } else {
             const dx = this.x[tgt] - this.x[i];
             const dy = this.y[tgt] - this.y[i];
@@ -1005,7 +1046,7 @@ export class PixelLifeEngine {
       }
     }
 
-    // 5. Atomic Metabolism, Emergent Brains, Motor Control, Morphogenesis & Division
+    // 5. Strict-Locality Sensing, Online RL Brain Computation, Blind Motors, Metabolism & Division
     const env = this._env;
     const metabScale = this.config.metabolicCost;
     const drag = Math.exp(-dt * 4.2);
@@ -1018,15 +1059,17 @@ export class PixelLifeEngine {
       const ti = this.type[i];
       this.fields.sampleAndGrad(this.x[i], this.y[i], env);
 
+      // --- Dedicated Local Sensor & Online RL Policy-Iterating Neuron ---
       if (ti === T_SENSOR) {
-        const sx = env.glx * 2.2 + env.gnx * 2.0 - env.gtx * 3.8 + this._senseX[i] * 0.75;
-        const sy = env.gly * 2.2 + env.gny * 2.0 - env.gty * 3.8 + this._senseY[i] * 0.75;
+        // ONLY Sensor reads local environmental gradients & neighbor detections!
+        const sx = env.glx * 2.4 + env.gnx * 2.4 - env.gtx * 4.0 + this._senseX[i] * 0.82;
+        const sy = env.gly * 2.4 + env.gny * 2.4 - env.gty * 4.0 + this._senseY[i] * 0.82;
         const mag = Math.hypot(sx, sy);
         if (mag > 0.015) {
           const inv = 1 / (mag + 0.12);
           this.sigX[i] = sx * inv;
           this.sigY[i] = sy * inv;
-          this.sigA[i] = Math.tanh(mag * 2.4 + (env.l + env.n - env.t * 1.5) * 0.6);
+          this.sigA[i] = Math.tanh(mag * 2.5 + (env.l + env.n - env.t * 1.6) * 0.6);
         } else {
           this.sigX[i] *= 0.85;
           this.sigY[i] *= 0.85;
@@ -1038,7 +1081,7 @@ export class PixelLifeEngine {
         const avgX = nIn > 0 ? this._inX[i] / nIn : 0;
         const avgY = nIn > 0 ? this._inY[i] / nIn : 0;
 
-        const turn = this.gSynTurn[i];
+        const turn = this.gSynTurn[i] + this.expTurn[i] * 0.25;
         const cs = Math.cos(turn);
         const sn = Math.sin(turn);
         const rx = avgX * cs - avgY * sn;
@@ -1048,14 +1091,40 @@ export class PixelLifeEngine {
         const memW = this.gSynMem[i];
         const bias = this.gSynBias[i];
 
-        const nextA = Math.tanh(gain * avgA + memW * this.mem[i] + bias);
-        this.sigX[i] = Math.max(-1, Math.min(1, this.sigX[i] * 0.68 + rx * Math.abs(gain) * 0.48));
-        this.sigY[i] = Math.max(-1, Math.min(1, this.sigY[i] * 0.68 + ry * Math.abs(gain) * 0.48));
+        const eDelta = (this.energy[i] - this.lastEnergy[i]) * 2.5;
+        const nextA = Math.tanh(gain * avgA + memW * this.mem[i] + eDelta * 0.6 + bias);
+        this.sigX[i] = Math.max(-1, Math.min(1, this.sigX[i] * 0.66 + rx * Math.abs(gain) * 0.52));
+        this.sigY[i] = Math.max(-1, Math.min(1, this.sigY[i] * 0.66 + ry * Math.abs(gain) * 0.52));
         this.sigA[i] = nextA;
         this.mem[i] = Math.max(-1, Math.min(1, this.mem[i] * 0.86 + nextA * 0.24));
+        this.elig[i] = this.elig[i] * 0.85 + avgA * nextA * 0.35;
+
+        // Live Online RL Policy Iteration every 16 ticks
+        if ((this.tick + i) % 16 === 0) {
+          const reward = this.energy[i] - this.lastEnergy[i];
+          const lr = this.gLearnRate[i];
+          if (Math.abs(reward) > 0.008) {
+            const rClip = Math.max(-0.35, Math.min(0.35, reward));
+            let nextTurn = this.gSynTurn[i] + lr * rClip * this.expTurn[i] * 4.2;
+            if (nextTurn > Math.PI) nextTurn -= Math.PI * 2;
+            else if (nextTurn < -Math.PI) nextTurn += Math.PI * 2;
+            this.gSynTurn[i] = nextTurn;
+
+            this.gSynGain[i] = Math.max(-2.6, Math.min(2.6, this.gSynGain[i] + lr * rClip * this.elig[i] * 2.2));
+            this.gSynBias[i] = Math.max(-0.85, Math.min(0.85, this.gSynBias[i] + lr * rClip * nextA * 1.4));
+            this.policyIters[i]++;
+
+            if (reward < -0.012) {
+              this.expTurn[i] = (Math.random() - 0.5) * 1.4;
+            } else {
+              this.expTurn[i] *= 0.8;
+            }
+          }
+          this.lastEnergy[i] = this.energy[i];
+        }
 
         if (Math.abs(nextA) > 0.55 && (this.tick + i) % 10 === 0) {
-          this.flash[i] = Math.max(this.flash[i], 0.32);
+          this.flash[i] = Math.max(this.flash[i], 0.34);
         }
       } else {
         this.sigA[i] *= 0.8;
@@ -1063,34 +1132,45 @@ export class PixelLifeEngine {
         this.sigY[i] *= 0.8;
       }
 
+      // --- Atomic Pump: Transmembrane Nutrient Enrichment & Toxin Expulsion ---
+      if (ti === T_PUMP && this.energy[i] > 0.25 && (this.tick + i) % 3 === 0) {
+        const bMag = Math.hypot(this._bodyDirX[i], this._bodyDirY[i]);
+        if (bMag > 0.05) {
+          const inX = this._bodyDirX[i] / bMag;
+          const inY = this._bodyDirY[i] / bMag;
+          const neuralBoost = this._inN[i] > 0 && this._inA[i] > 0.1 ? 1.55 : 1.0;
+          this.fields.pumpTransport(this.x[i], this.y[i], inX, inY, 0.30 * neuralBoost * dt * 3);
+        }
+      }
+
+      // --- Atomic Venom Gland: Strictly tactile contact OR neural command (ZERO god-view!) ---
+      if (ti === T_VENOM && this.energy[i] > 0.32) {
+        const neuralFire = this._inN[i] > 0 && this._inA[i] / this._inN[i] > 0.14;
+        if (this._touchForeign[i] || neuralFire) {
+          this.fields.secreteVenom(this.x[i], this.y[i], 0.68 * dt, this.lineage[i]);
+          this.energy[i] -= 0.032 * dt;
+          if ((this.tick + i) % 10 === 0) this.flash[i] = Math.max(this.flash[i], 0.45);
+        }
+      }
+
+      // --- Atomic Motor: STRICTLY BLIND! Only thrusts when driven by Sensor/Neuron signals! ---
       let brainDriven = 0;
-      if (ti === T_MOTOR) {
-        if (this._inN[i] > 0) {
-          const nx = this._inX[i] / this._inN[i];
-          const ny = this._inY[i] / this._inN[i];
-          const act = 0.48 + 0.75 * Math.abs(this._inA[i] / this._inN[i]);
-          const mag = Math.hypot(nx, ny);
-          if (mag > 0.04) {
-            const thrust = 27.5 * act;
-            this.fx[i] += (nx / (mag + 0.08)) * thrust;
-            this.fy[i] += (ny / (mag + 0.08)) * thrust;
-            brainDriven = 1;
-          }
-        } else {
-          const gx = env.glx * 0.9 + env.gnx * 0.8 - env.gtx * 2.2;
-          const gy = env.gly * 0.9 + env.gny * 0.8 - env.gty * 2.2;
-          const gMag = Math.hypot(gx, gy);
-          if (gMag > 1e-4) {
-            this.fx[i] += (gx / (gMag + 0.04)) * 12.5;
-            this.fy[i] += (gy / (gMag + 0.04)) * 12.5;
-          }
+      if (ti === T_MOTOR && this._inN[i] > 0) {
+        const nx = this._inX[i] / this._inN[i];
+        const ny = this._inY[i] / this._inN[i];
+        const act = 0.52 + 0.85 * Math.abs(this._inA[i] / this._inN[i]);
+        const mag = Math.hypot(nx, ny);
+        if (mag > 0.03) {
+          const thrust = 31.0 * act;
+          this.fx[i] += (nx / (mag + 0.08)) * thrust;
+          this.fy[i] += (ny / (mag + 0.08)) * thrust;
+          brainDriven = 1;
         }
       }
 
       this.fx[i] += env.fx * 3.0 + (Math.random() - 0.5) * 1.8;
       this.fy[i] += env.fy * 3.0 + (Math.random() - 0.5) * 1.8;
 
-      // Soft bounded habitat wall cushion
       const wallMargin = 9.0;
       if (this.x[i] < wallMargin) this.fx[i] += (wallMargin - this.x[i]) * 4.5;
       else if (this.x[i] > W - wallMargin) this.fx[i] -= (this.x[i] - (W - wallMargin)) * 4.5;
@@ -1119,78 +1199,77 @@ export class PixelLifeEngine {
       this.x[i] = nx;
       this.y[i] = ny;
 
-      // Epigenetic 4-slot morphogenesis
-      if ((this.tick + i) % 12 === 0 && this.gSense[i] > 0.38 && this.bondCount[i] > 0 && this.umbilicalParent[i] < 0) {
-        let targetSlot = this.slot[i];
-        const isInterior = this.bondCount[i] >= 3 || this.density[i] > 2.35;
-        const isExposedStress = this.bondCount[i] <= 2 && env.t > 0.14;
-        const isGradientFront = this.bondCount[i] <= 2 && (env.l > 0.58 || env.n > 0.45);
-
-        if (isInterior) targetSlot = 0;
-        else if (isExposedStress) targetSlot = 1;
-        else if (isGradientFront) targetSlot = 2;
-        else if (this.energy[i] > 0.72) targetSlot = 3;
-
-        if (targetSlot !== this.slot[i]) {
-          this.slot[i] = targetSlot;
-          this._syncPhenotype(i);
-        }
-      }
-
-      // Heterotypic division-of-labor thermodynamics
+      // --- Local Thermodynamics ---
       const shading = 1 / (1 + 0.34 * this.density[i]);
-      const synergy = 1 + Math.min(0.65, this.heteroBonds[i] * 0.24);
+      const synergy = 1 + Math.min(0.68, this.heteroBonds[i] * 0.25);
       let photoGain = 0;
       let nutWant = 0.03 * env.n * dt;
 
       if (ti === T_PHOTO) {
-        photoGain = env.l * 0.56 * shading * synergy * dt;
+        photoGain = env.l * 0.58 * shading * synergy * dt;
+      } else if (ti === T_STEM) {
+        // Stem cells have gentle baseline autotrophic trickle so lone seeds can start embryonic assembly
+        photoGain = env.l * 0.24 * shading * dt;
+        nutWant = 0.14 * env.n * dt;
       } else if (ti === T_DIGEST) {
-        nutWant = 0.68 * env.n * dt;
-      } else if (ti === T_VAULT) {
-        photoGain = env.l * 0.22 * shading * synergy * dt;
-        nutWant = 0.16 * env.n * dt;
+        nutWant = 0.85 * env.n * dt;
+      } else if (ti === T_PUMP) {
+        photoGain = env.l * 0.18 * shading * synergy * dt;
+        nutWant = 0.18 * env.n * dt;
       } else if (ti === T_SENSOR || ti === T_NEURON) {
         nutWant = 0.08 * env.n * dt;
       }
-      const nutGain = this.fields.consumeNutrient(env.idx, nutWant) * 1.24;
+      const nutGain = this.fields.consumeNutrient(env.idx, nutWant) * 1.26;
 
+      // Environmental Toxin Drain
       const exposure = 1 / (1 + 0.68 * this.bondCount[i]);
-      const shieldFrac = ti === T_ARMOR
-        ? 0.94
-        : Math.min(0.90, this.neighborShield[i] * 0.48);
+      const shieldFrac = ti === T_ARMOR ? 0.94 : Math.min(0.90, this.neighborShield[i] * 0.48);
       const stressDrain = env.t * 0.44 * exposure * (1 - shieldFrac) * dt;
 
-      let baseRate = 0.064;
-      if (ti === T_VAULT) baseRate = 0.032;
-      else if (ti === T_ARMOR) baseRate = 0.036;
-      else if (ti === T_NEURON || ti === T_SENSOR) baseRate = 0.038;
-      else if (ti === T_MOTOR) baseRate = brainDriven ? 0.046 : 0.056;
-      else if (ti === T_FANG) baseRate = 0.052;
-      else if (ti === T_LEECH) baseRate = 0.048;
-      else if (ti === T_DIGEST) baseRate = 0.058;
-      else if (ti === T_SPORE) baseRate = 0.042;
-      else if (ti === T_PHOTO) baseRate = 0.066;
+      // Lineage-Immune Bio-Venom Melt
+      let venomDrain = 0;
+      if (env.v > 0.04) {
+        const isOwnVenom = env.vLin === this.lineage[i] || ti === T_VENOM;
+        if (!isOwnVenom) {
+          const vResist = ti === T_ARMOR ? 0.42 : 0.12;
+          venomDrain = env.v * 1.38 * (1 - vResist) * dt;
+          if (venomDrain > 0.02) this.flash[i] = Math.max(this.flash[i], 0.55);
+        }
+      }
+
+      let baseRate = 0.060;
+      if (ti === T_STEM) baseRate = 0.044;
+      else if (ti === T_PUMP) baseRate = 0.032;
+      else if (ti === T_ARMOR) baseRate = 0.035;
+      else if (ti === T_VENOM) baseRate = 0.042;
+      else if (ti === T_NEURON || ti === T_SENSOR) baseRate = 0.036;
+      else if (ti === T_MOTOR) baseRate = brainDriven ? 0.042 : 0.052;
+      else if (ti === T_FANG) baseRate = 0.050;
+      else if (ti === T_LEECH) baseRate = 0.046;
+      else if (ti === T_DIGEST) baseRate = 0.054;
+      else if (ti === T_SPORE) baseRate = 0.040;
+      else if (ti === T_PHOTO) baseRate = 0.064;
 
       const synDiscount = 1 - Math.min(0.32, this.heteroBonds[i] * 0.11);
       const speedCost = Math.sqrt(spd2) * (brainDriven ? 0.0012 : 0.0022);
-      const crowdCost = 0.0045 * this.density[i];
+      const crowdCost = 0.0044 * this.density[i];
       const basal = (baseRate * synDiscount + speedCost + crowdCost) * metabScale * dt;
 
-      const maxE = ti === T_VAULT ? 4.8 : 2.35;
-      this.energy[i] = Math.min(maxE, this.energy[i] + photoGain + nutGain - stressDrain - basal);
+      const maxE = ti === T_PUMP ? 4.8 : 2.35;
+      this.energy[i] = Math.min(maxE, this.energy[i] + photoGain + nutGain - stressDrain - venomDrain - basal);
       this.age[i] += 1;
 
-      let divThresh = 1.32;
+      // Division Thresholds: Stem & Spore are the primary fast dividers; differentiated somatic cells divide conservatively!
+      let divThresh = 1.62;
       let canDivide = true;
-      if (ti === T_SPORE) {
+      if (ti === T_STEM) {
+        divThresh = this.umbilicalParent[i] >= 0 ? 0.94 : 1.08;
+      } else if (ti === T_SPORE) {
         const neuralBoost = this._inN[i] > 0 && this._inA[i] > 0.2 ? 0.14 : 0;
-        divThresh = 1.08 - neuralBoost;
+        divThresh = 1.06 - neuralBoost;
         canDivide = this.bondCount[i] < Math.min(MAX_BONDS, this.gValence[i]);
-      } else if (ti === T_VAULT) {
-        divThresh = 2.65;
-      } else if (this.umbilicalParent[i] >= 0) {
-        divThresh = 0.96;
+      } else if (ti === T_PUMP) {
+        divThresh = 2.9;
       }
 
       if (this.energy[i] <= 0 || this.age[i] > this.maxAge[i]) {
@@ -1270,6 +1349,7 @@ export class PixelLifeEngine {
     const lineage = new Int32Array(n);
     const generation = new Int32Array(n);
     const slot = new Uint8Array(n);
+    const type = new Uint8Array(n);
 
     const gType = new Uint8Array(n * SLOTS);
     const gAdhesion = new Float32Array(n * SLOTS);
@@ -1287,7 +1367,9 @@ export class PixelLifeEngine {
     const gSynMem = new Float32Array(n);
     const gSynTurn = new Float32Array(n);
     const gSynBias = new Float32Array(n);
+    const gLearnRate = new Float32Array(n);
     const mem = new Float32Array(n);
+    const pi = new Int32Array(n);
     const umb = new Int32Array(n);
     const lch = new Int32Array(n);
 
@@ -1305,6 +1387,7 @@ export class PixelLifeEngine {
       lineage[k] = this.lineage[oi];
       generation[k] = this.generation[oi];
       slot[k] = this.slot[oi];
+      type[k] = this.type[oi];
 
       for (let s = 0; s < SLOTS; s++) {
         const dst = k * SLOTS + s;
@@ -1325,7 +1408,9 @@ export class PixelLifeEngine {
       gSynMem[k] = this.gSynMem[oi];
       gSynTurn[k] = this.gSynTurn[oi];
       gSynBias[k] = this.gSynBias[oi];
+      gLearnRate[k] = this.gLearnRate[oi];
       mem[k] = this.mem[oi];
+      pi[k] = this.policyIters[oi];
 
       const up = this.umbilicalParent[oi];
       umb[k] = up >= 0 && this.alive[up] ? oldToNew[up] : -1;
@@ -1343,7 +1428,7 @@ export class PixelLifeEngine {
     }
 
     return {
-      version: 5,
+      version: 7,
       worldW: this.worldW,
       worldH: this.worldH,
       config: { ...this.config },
@@ -1354,17 +1439,17 @@ export class PixelLifeEngine {
       birthsTotal: this.birthsTotal,
       deathsTotal: this.deathsTotal,
       count: n,
-      x, y, vx, vy, energy, age, maxAge, lineage, generation, slot,
+      x, y, vx, vy, energy, age, maxAge, lineage, generation, slot, type,
       gType, gAdhesion, gDiffProb,
       gValence, gBondLen, gKinBias, gAsym, gBudSize, gSense, gHueShift,
-      gSynGain, gSynMem, gSynTurn, gSynBias, mem, umb, lch,
+      gSynGain, gSynMem, gSynTurn, gSynBias, gLearnRate, mem, pi, umb, lch,
       bonds: new Int32Array(bonds),
       fields: this.fields.exportState(),
     };
   }
 
   importState(snap) {
-    if (!snap || snap.version !== 5 || typeof snap.count !== 'number') return false;
+    if (!snap || snap.version !== 7 || typeof snap.count !== 'number') return false;
     const n = Math.min(MAX_CELLS, snap.count | 0);
 
     this.clear();
@@ -1398,16 +1483,21 @@ export class PixelLifeEngine {
       this.vx[i] = snap.vx[k];
       this.vy[i] = snap.vy[k];
       this.energy[i] = snap.energy[k];
+      this.lastEnergy[i] = snap.energy[k];
       this.age[i] = snap.age[k];
       this.maxAge[i] = snap.maxAge[k];
       this.lineage[i] = snap.lineage[k];
       this.generation[i] = snap.generation[k];
       this.slot[i] = snap.slot[k] % SLOTS;
+      this.type[i] = snap.type[k] % NUM_TYPES;
       this.flash[i] = 0;
       this.sigA[i] = 0;
       this.sigX[i] = 0;
       this.sigY[i] = 0;
       this.mem[i] = snap.mem ? snap.mem[k] : 0;
+      this.elig[i] = 0;
+      this.expTurn[i] = (Math.random() - 0.5) * 0.5;
+      this.policyIters[i] = snap.pi ? snap.pi[k] : 0;
 
       for (let s = 0; s < SLOTS; s++) {
         const dst = i * SLOTS + s;
@@ -1417,6 +1507,8 @@ export class PixelLifeEngine {
         this.gDiffProb[dst] = snap.gDiffProb[src];
       }
 
+      this.pAdhesion[i] = this.gAdhesion[i * SLOTS + this.slot[i]];
+      this.pDiffProb[i] = this.gDiffProb[i * SLOTS + this.slot[i]];
       this.gValence[i] = snap.gValence[k];
       this.gBondLen[i] = snap.gBondLen[k];
       this.gKinBias[i] = snap.gKinBias[k];
@@ -1428,7 +1520,7 @@ export class PixelLifeEngine {
       this.gSynMem[i] = snap.gSynMem ? snap.gSynMem[k] : 0.4;
       this.gSynTurn[i] = snap.gSynTurn ? snap.gSynTurn[k] : 0;
       this.gSynBias[i] = snap.gSynBias ? snap.gSynBias[k] : 0;
-      this._syncPhenotype(i);
+      this.gLearnRate[i] = snap.gLearnRate ? snap.gLearnRate[k] : 0.16;
     }
 
     if (snap.umb) {
@@ -1459,7 +1551,7 @@ export class PixelLifeEngine {
 
   getCellHue(i) {
     const baseHue = ATOM_TYPES[this.type[i]].hue;
-    const h = baseHue + this.gHueShift[i] * 0.85;
+    const h = baseHue + this.gHueShift[i] * 0.72;
     return ((h % 360) + 360) % 360;
   }
 
@@ -1468,9 +1560,13 @@ export class PixelLifeEngine {
   }
 
   getCellRGB(i, lightMode = false) {
+    const ti = this.type[i];
+    // Stem cells render as luminous Pearl-White (dark mode) / Cool Slate-Silver (light mode)
+    if (ti === T_STEM) {
+      return lightMode ? [100, 116, 139] : [238, 244, 255];
+    }
     const hue = this.getCellHue(i);
     const bonded = this.bondCount[i] > 0;
-    const ti = this.type[i];
     const neuralGlow = (ti === T_NEURON || ti === T_SENSOR) ? Math.abs(this.sigA[i]) * 0.14 : 0;
     const sat = lightMode ? (bonded ? 0.88 : 0.76) : (bonded ? 0.96 : 0.86);
     const lit = lightMode
