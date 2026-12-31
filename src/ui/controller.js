@@ -2,12 +2,12 @@
 // Orchestrates Main Menu, Multi-Slot Saves, URL Sharing, Preset Worlds,
 // Seamless Climate Switching (preserving evolved life!), Zoom/Pinch Camera, & Physics Loop.
 
-import { PixelLifeEngine } from '../sim/engine.js?v=12';
-import { EcosystemAnalyzer } from '../sim/analytics.js?v=12';
-import { ATOM_TYPES, BOND_KINDS, DEFAULT_MATRIX, PRESETS, REPRO_MODES, cloneMatrix, randomizeMatrix } from '../sim/presets.js?v=12';
-import { PRESET_SAVES } from '../sim/preset_saves.js?v=12';
-import { MemoryStore, decodeShareCode, encodeShareCode } from '../sim/storage.js?v=12';
-import { PixelRenderer } from '../render/renderer.js?v=12';
+import { PixelLifeEngine } from '../sim/engine.js?v=13';
+import { EcosystemAnalyzer } from '../sim/analytics.js?v=13';
+import { ATOM_TYPES, BOND_KINDS, DEFAULT_MATRIX, PRESETS, REPRO_MODES, cloneMatrix, randomizeMatrix } from '../sim/presets.js?v=13';
+import { PRESET_SAVES } from '../sim/preset_saves.js?v=13';
+import { MemoryStore, decodeShareCode, encodeShareCode } from '../sim/storage.js?v=13';
+import { PixelRenderer } from '../render/renderer.js?v=13';
 
 const canvas = document.getElementById('world-canvas');
 const engine = new PixelLifeEngine({ presetId: 'vents' });

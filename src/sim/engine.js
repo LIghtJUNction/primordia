@@ -3,8 +3,8 @@
 // Dedicated totipotent Stem cells asymmetrically differentiate into specialized organs & visibly assemble embryos!
 // Online Reinforcement-Learning Neurons compute & iterate behavioral policies during life.
 
-import { EnvironmentFields } from './fields.js?v=12';
-import { ATOM_TYPES, DEFAULT_CONFIG, DEFAULT_MATRIX, PRESETS, cloneMatrix } from './presets.js?v=12';
+import { EnvironmentFields } from './fields.js?v=13';
+import { ATOM_TYPES, DEFAULT_CONFIG, DEFAULT_MATRIX, PRESETS, cloneMatrix } from './presets.js?v=13';
 
 export const MAX_CELLS = 3600;
 export const MAX_BONDS = 4;
@@ -34,7 +34,7 @@ export const BOND_MUSCLE = 1; // Contractile muscle fiber (neural/myogenic rhyth
 export const BOND_SPRING = 2; // Elastic catapult launcher (charges & snaps apart conserving momentum!)
 export const BOND_AXON   = 3; // High-speed long-reach bioelectric axon wire
 
-export const MAX_BODY_CELLS = 88; // Upper ceiling for evolved multi-neuron macro-organisms (pre-neural capped at 14)
+export const MAX_BODY_CELLS = 128; // Upper ceiling for deeply encephalized multi-neuron macro-organisms (pre-neural capped at 14)
 export const MORPH_RADIAL    = 0; // Radial ciliate / hollow vesicle
 export const MORPH_BILATERAL = 1; // Streamlined bilateral swimmer (head sensors, brain core, rear flagella)
 export const MORPH_PREDATOR  = 2; // Armored core with protruding Fang/Leech/Venom hunting tentacles
@@ -192,6 +192,9 @@ export class PixelLifeEngine {
     this.endocytosisTotal = 0;
     this.exocytosisTotal = 0;
     this.genomesAwakenedTotal = 0;
+    this.totalPolicyIters = 0;
+    this.maxBrainNeurons = 0;
+    this._bodyEnergyPrev = new Map();
 
     this.loadPreset(this.config.presetId || 'vents');
   }
@@ -279,6 +282,9 @@ export class PixelLifeEngine {
     this.endocytosisTotal = 0;
     this.exocytosisTotal = 0;
     this.genomesAwakenedTotal = 0;
+    this.totalPolicyIters = 0;
+    this.maxBrainNeurons = 0;
+    this._bodyEnergyPrev.clear();
   }
 
   // Effective inertial mass per cell type (used for Newton's 2nd/3rd law & momentum-conserving catapult launches!)
@@ -711,11 +717,31 @@ export class PixelLifeEngine {
       }
 
       // Dynamic neural-scaled body capacity: pre-neural protocells stay <= 14;
-      // multi-neuron awakened organisms scale up to 88 cells!
+      // multi-neuron awakened organisms scale up to 128 cells!
       const avgCapGene = capSum / count;
       const maxCap = awakened
-        ? Math.min(MAX_BODY_CELLS, Math.round(22 + neuronCount * 14 + avgCapGene * 2.8))
+        ? Math.min(MAX_BODY_CELLS, Math.round(28 + neuronCount * 16 + avgCapGene * 3.0))
         : 14;
+
+      if (neuronCount > this.maxBrainNeurons) this.maxBrainNeurons = neuronCount;
+
+      // Body-level collective reward signal (fast credit assignment across all neurons in the organism)
+      const prevE = this._bodyEnergyPrev.get(this.uid[i]);
+      const bodyReward = prevE !== undefined ? (avgEnergy - prevE) : 0;
+      this._bodyEnergyPrev.set(this.uid[i], avgEnergy);
+
+      // Compute consensus elite neuron policy inside multi-neuron bodies for horizontal synaptic sharing
+      let bestNeuronIdx = -1;
+      let bestPI = -1;
+      if (neuronCount >= 2) {
+        for (let m = 0; m < count; m++) {
+          const ci = members[m];
+          if (this.type[ci] === T_NEURON && this.policyIters[ci] > bestPI) {
+            bestPI = this.policyIters[ci];
+            bestNeuronIdx = ci;
+          }
+        }
+      }
 
       stats.push({
         id: bid,
@@ -733,6 +759,8 @@ export class PixelLifeEngine {
         lineage: this.lineage[i],
         goal,
         avgEnergy,
+        bodyReward,
+        bestNeuronIdx,
         members,
       });
     }
@@ -1008,7 +1036,7 @@ export class PixelLifeEngine {
     this.mem[child] = 0;
     this.elig[child] = 0;
     this.expTurn[child] = (Math.random() - 0.5) * 0.5;
-    this.policyIters[child] = (this.policyIters[parent] * 0.5) | 0;
+    this.policyIters[child] = (this.policyIters[parent] * (this.hasGenome[parent] ? 0.78 : 0.5)) | 0;
 
     // Copy & mutate 4-slot organ genome:
     // Pre-neural protocells (hasGenome=0) drift chaotically; once a Neuron awakens genetic material (hasGenome=1),
@@ -1112,15 +1140,17 @@ export class PixelLifeEngine {
     let st = this.gSynTurn[parent];
     let sb = this.gSynBias[parent];
     let lr = this.gLearnRate[parent];
-    if (Math.random() < mut * 0.55) sg = Math.max(-2.6, Math.min(2.6, sg + (Math.random() - 0.5) * 0.6));
-    if (Math.random() < mut * 0.55) sm = Math.max(-1.4, Math.min(1.4, sm + (Math.random() - 0.5) * 0.45));
-    if (Math.random() < mut * 0.55) {
-      st += (Math.random() - 0.5) * 0.8;
+    // High-fidelity synaptic inheritance for awakened brains so learned policies compound across generations
+    const synMut = parentHasGenome ? mut * 0.45 : mut * 0.65;
+    if (Math.random() < synMut) sg = Math.max(-2.8, Math.min(2.8, sg + (Math.random() - 0.5) * 0.48));
+    if (Math.random() < synMut) sm = Math.max(-1.4, Math.min(1.4, sm + (Math.random() - 0.5) * 0.36));
+    if (Math.random() < synMut) {
+      st += (Math.random() - 0.5) * 0.62;
       if (st > Math.PI) st -= Math.PI * 2;
       else if (st < -Math.PI) st += Math.PI * 2;
     }
-    if (Math.random() < mut * 0.55) sb = Math.max(-0.85, Math.min(0.85, sb + (Math.random() - 0.5) * 0.32));
-    if (Math.random() < mut * 0.45) lr = Math.max(0.02, Math.min(0.42, lr + (Math.random() - 0.5) * 0.08));
+    if (Math.random() < synMut) sb = Math.max(-0.85, Math.min(0.85, sb + (Math.random() - 0.5) * 0.24));
+    if (Math.random() < mut * 0.42) lr = Math.max(0.05, Math.min(0.55, lr + (Math.random() - 0.5) * 0.09));
     this.gSynGain[child] = sg;
     this.gSynMem[child] = sm;
     this.gSynTurn[child] = st;
@@ -1291,7 +1321,7 @@ export class PixelLifeEngine {
     this.gSynTurn[child] = this.gSynTurn[parent];
     this.gSynBias[child] = this.gSynBias[parent];
     this.gLearnRate[child] = this.gLearnRate[parent];
-    this.policyIters[child] = (this.policyIters[parent] * 0.5) | 0;
+    this.policyIters[child] = (this.policyIters[parent] * (this.hasGenome[parent] ? 0.78 : 0.5)) | 0;
     this.birthsTotal++;
     return child;
   }
@@ -1409,6 +1439,7 @@ export class PixelLifeEngine {
     }
 
     // 1.5 Recompute sovereign body topology, neural->genome awakening & sole dual goal (Protect vs Replicate)
+    if ((this.tick & 63) === 0 && this._bodyEnergyPrev.size > 900) this._bodyEnergyPrev.clear();
     this._recomputeBodyStats();
 
     // 2. Step bounded PDE fields with live Cell Wall diffusion isolation + Exocytosis/Endocytosis vesicles
@@ -2182,26 +2213,40 @@ export class PixelLifeEngine {
         this.mem[i] = Math.max(-1, Math.min(1, this.mem[i] * 0.86 + nextA * 0.24));
         this.elig[i] = this.elig[i] * 0.85 + avgA * nextA * 0.35;
 
-        // Live Online RL Policy Iteration every 16 ticks
-        if ((this.tick + i) % 16 === 0) {
-          const reward = this.energy[i] - this.lastEnergy[i];
-          const lr = this.gLearnRate[i];
-          if (Math.abs(reward) > 0.008) {
-            const rClip = Math.max(-0.35, Math.min(0.35, reward));
-            let nextTurn = this.gSynTurn[i] + lr * rClip * this.expTurn[i] * 4.2;
+        // Fast Collective Online RL Policy Iteration (every 8 ticks, blending cell + whole-body reward & elite weight gossip!)
+        if ((this.tick + i) % 8 === 0) {
+          const cellReward = this.energy[i] - this.lastEnergy[i];
+          const bodyReward = body ? body.bodyReward : 0;
+          const reward = cellReward * 0.48 + bodyReward * 0.52;
+          const lr = Math.min(0.55, this.gLearnRate[i] * (body && body.neuronCount >= 2 ? 1.35 : 1.15));
+          if (Math.abs(reward) > 0.005) {
+            const rClip = Math.max(-0.42, Math.min(0.42, reward));
+            let nextTurn = this.gSynTurn[i] + lr * rClip * this.expTurn[i] * 4.8;
             if (nextTurn > Math.PI) nextTurn -= Math.PI * 2;
             else if (nextTurn < -Math.PI) nextTurn += Math.PI * 2;
             this.gSynTurn[i] = nextTurn;
 
-            this.gSynGain[i] = Math.max(-2.6, Math.min(2.6, this.gSynGain[i] + lr * rClip * this.elig[i] * 2.2));
-            this.gSynBias[i] = Math.max(-0.85, Math.min(0.85, this.gSynBias[i] + lr * rClip * nextA * 1.4));
+            this.gSynGain[i] = Math.max(-2.8, Math.min(2.8, this.gSynGain[i] + lr * rClip * this.elig[i] * 2.6));
+            this.gSynBias[i] = Math.max(-0.85, Math.min(0.85, this.gSynBias[i] + lr * rClip * nextA * 1.6));
             this.policyIters[i]++;
+            this.totalPolicyIters++;
 
-            if (reward < -0.012) {
-              this.expTurn[i] = (Math.random() - 0.5) * 1.4;
+            if (reward < -0.010) {
+              this.expTurn[i] = (Math.random() - 0.5) * 1.5;
             } else {
-              this.expTurn[i] *= 0.8;
+              this.expTurn[i] *= 0.78;
             }
+          }
+          // Horizontal synaptic gossip inside multi-neuron brains: younger neurons distill from the highest-iter ganglia
+          if (body && body.bestNeuronIdx >= 0 && body.bestNeuronIdx !== i && reward > 0) {
+            const elite = body.bestNeuronIdx;
+            const alpha = 0.09;
+            this.gSynGain[i] += (this.gSynGain[elite] - this.gSynGain[i]) * alpha;
+            this.gSynMem[i] += (this.gSynMem[elite] - this.gSynMem[i]) * alpha;
+            let dT = this.gSynTurn[elite] - this.gSynTurn[i];
+            if (dT > Math.PI) dT -= Math.PI * 2;
+            else if (dT < -Math.PI) dT += Math.PI * 2;
+            this.gSynTurn[i] += dT * alpha;
           }
           this.lastEnergy[i] = this.energy[i];
         }
@@ -2232,16 +2277,24 @@ export class PixelLifeEngine {
         }
       }
 
-      // --- GOAL_PROTECT Membrane Repair & Multi-Neuron Brain Growth ---
-      if (ti === T_STEM && body && body.count >= 5 && this.energy[i] > 0.55) {
-        if (bodyGoal === GOAL_PROTECT && body.armorCount < Math.ceil(body.count * 0.34) && (this.tick + i) % 18 === 0) {
+      // --- Fast Neurogenesis, GOAL_PROTECT Membrane Repair & Encephalized Multi-Neuron Brain Growth ---
+      if (ti === T_STEM && body && body.count >= 5 && this.energy[i] > 0.52) {
+        if (!body.hasGenome && body.count >= 7 && body.neuronCount === 0 && this.energy[i] > 0.68 && (this.tick + i) % 24 === 0) {
+          // Pioneering neurogenesis: accelerates transition from drifting protocell -> genome-locked intelligent life!
+          this.type[i] = T_NEURON;
+          this.hasGenome[i] = 1;
+          this.flash[i] = 0.92;
+          body.neuronCount++;
+          body.hasGenome = 1;
+          this.genomesAwakenedTotal++;
+        } else if (bodyGoal === GOAL_PROTECT && body.armorCount < Math.ceil(body.count * 0.34) && (this.tick + i) % 18 === 0) {
           this.type[i] = T_ARMOR;
           this.flash[i] = 0.75;
           body.armorCount++;
-        } else if (body.hasGenome && body.count >= 10 && body.neuronCount < Math.min(6, Math.floor(body.count / 7)) && (this.tick + i) % 34 === 0) {
-          // Grow multi-neuron brain/ganglia as organism scales up, expanding coordination capacity!
+        } else if (body.hasGenome && body.count >= 8 && body.neuronCount < Math.min(14, Math.floor(body.count / 5) + 1) && (this.tick + i) % 22 === 0) {
+          // Grow multi-neuron brain/ganglia up to 14 neurons, expanding coordination & memory scale!
           this.type[i] = T_NEURON;
-          this.flash[i] = 0.8;
+          this.flash[i] = 0.84;
           body.neuronCount++;
         }
       }
@@ -2416,7 +2469,7 @@ export class PixelLifeEngine {
       else if (ti === T_SPORE) baseRate = 0.040;
       else if (ti === T_PHOTO) baseRate = 0.064;
 
-      const vascularDiscount = (body && body.hasGenome && body.count >= 12) ? 0.78 : 1.0;
+      const vascularDiscount = (body && body.hasGenome && body.count >= 16) ? 0.68 : ((body && body.hasGenome && body.count >= 10) ? 0.78 : 1.0);
       const synDiscount = (1 - Math.min(0.32, this.heteroBonds[i] * 0.11)) * vascularDiscount;
       const speedCost = Math.sqrt(spd2) * (brainDriven ? 0.0012 : 0.0022);
       const crowdCost = (body && body.hasGenome ? 0.0022 : 0.0044) * this.density[i];

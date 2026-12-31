@@ -19,7 +19,7 @@ import {
   GOAL_PROTECT,
   MORPH_BILATERAL,
   MORPH_SEGMENTED,
-} from '../sim/engine.js?v=12';
+} from '../sim/engine.js?v=13';
 
 export class PixelRenderer {
   constructor(canvas, engine) {
@@ -459,6 +459,33 @@ export class PixelRenderer {
         ctx.fill();
         ctx.lineWidth = Math.max(1.1, Math.min(2.4, scale * 0.28));
         ctx.stroke();
+
+        // Intracellular Neural-Ganglia Bus: illuminates multi-neuron brains (>= 2 neurons) scaling with collective intelligence!
+        if (b.hasGenome && b.neuronCount >= 2 && scale >= 1.25) {
+          const nPts = [];
+          for (let m = 0; m < mems.length; m++) {
+            const ci = mems[m];
+            if (eng.alive[ci] && eng.bodyId[ci] === b.id && eng.type[ci] === T_NEURON) {
+              nPts.push(ci);
+            }
+          }
+          if (nPts.length >= 2) {
+            const glowA = Math.min(0.88, 0.34 + nPts.length * 0.08);
+            ctx.strokeStyle = lightMode
+              ? `rgba(124, 58, 237, ${glowA.toFixed(2)})`
+              : `rgba(216, 180, 254, ${glowA.toFixed(2)})`;
+            ctx.lineWidth = Math.max(0.9, Math.min(2.0, scale * 0.22));
+            ctx.beginPath();
+            for (let k = 0; k < nPts.length - 1; k++) {
+              const a = nPts[k], c = nPts[k + 1];
+              const dx = eng.x[c] - eng.x[a], dy = eng.y[c] - eng.y[a];
+              if (dx * dx + dy * dy > maxMemWorld2 * 1.8) continue;
+              ctx.moveTo(vpCX + (eng.x[a] - camX) * scale, vpCY + (eng.y[a] - camY) * scale);
+              ctx.lineTo(vpCX + (eng.x[c] - camX) * scale, vpCY + (eng.y[c] - camY) * scale);
+            }
+            ctx.stroke();
+          }
+        }
 
         // Subtle anterior polarity indicator on complex elongated/bilateral multi-neuron animals
         if (b.hasGenome && b.neuronCount >= 2 && (b.morph === MORPH_BILATERAL || b.morph === MORPH_SEGMENTED) && scale >= 1.5) {
