@@ -19,7 +19,7 @@ import {
   T_SPORE,
   T_STEM,
   T_VENOM,
-} from './engine.js?v=9';
+} from './engine.js?v=10';
 
 export class EcosystemAnalyzer {
   constructor(historyLimit = 72) {

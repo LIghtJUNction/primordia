@@ -12,7 +12,12 @@ import {
   T_LEECH,
   T_NEURON,
   T_SENSOR,
-} from '../sim/engine.js?v=9';
+  VES_TOXIN,
+  VES_VENOM,
+  VES_NUTRIENT,
+  GOAL_REPLICATE,
+  GOAL_PROTECT,
+} from '../sim/engine.js?v=10';
 
 export class PixelRenderer {
   constructor(canvas, engine) {
@@ -302,6 +307,69 @@ export class PixelRenderer {
       ctx.drawImage(sprites[eng.getCellHueBucket(i)], sx - halfAura, sy - halfAura, auraSize, auraSize);
     }
 
+    // 3.5 Sovereign Cell-Membrane Bilayer Envelopes (translucent closed membrane around count >= 4 bodies)
+    if (eng._bodyStats && eng._bodyStats.length > 0) {
+      for (let bIdx = 0; bIdx < eng._bodyStats.length; bIdx++) {
+        const b = eng._bodyStats[bIdx];
+        if (b.count < 4) continue;
+        const scx = vpCX + (b.cx - camX) * scale;
+        const scy = vpCY + (b.cy - camY) * scale;
+        const sr = b.radius * scale;
+        if (scx < -sr - margin || scx > this.vpW + sr + margin || scy < -sr - margin || scy > this.vpH + sr + margin) continue;
+
+        // Build smooth closed lipid-bilayer contour from angularly sorted perimeter points
+        const mems = b.members;
+        const pts = [];
+        for (let m = 0; m < mems.length; m++) {
+          const ci = mems[m];
+          const dx = eng.x[ci] - b.cx;
+          const dy = eng.y[ci] - b.cy;
+          const dist = Math.hypot(dx, dy);
+          if (dist >= b.radius * 0.42 || b.count <= 6) {
+            pts.push({ ang: Math.atan2(dy, dx), x: vpCX + (eng.x[ci] - camX) * scale, y: vpCY + (eng.y[ci] - camY) * scale });
+          }
+        }
+        if (pts.length < 3) continue;
+        pts.sort((a, c) => a.ang - c.ang);
+
+        // Expand slightly outward from centroid to form the outer membrane leaflet
+        const pad = Math.max(2.2, scale * 1.15);
+        for (let k = 0; k < pts.length; k++) {
+          const vx = pts[k].x - scx;
+          const vy = pts[k].y - scy;
+          const vl = Math.hypot(vx, vy) || 1;
+          pts[k].x += (vx / vl) * pad;
+          pts[k].y += (vy / vl) * pad;
+        }
+
+        ctx.beginPath();
+        const nPts = pts.length;
+        const mid0x = (pts[nPts - 1].x + pts[0].x) * 0.5;
+        const mid0y = (pts[nPts - 1].y + pts[0].y) * 0.5;
+        ctx.moveTo(mid0x, mid0y);
+        for (let k = 0; k < nPts; k++) {
+          const cur = pts[k];
+          const nxt = pts[(k + 1) % nPts];
+          ctx.quadraticCurveTo(cur.x, cur.y, (cur.x + nxt.x) * 0.5, (cur.y + nxt.y) * 0.5);
+        }
+        ctx.closePath();
+
+        if (b.goal === GOAL_PROTECT) {
+          ctx.fillStyle = lightMode ? 'rgba(245, 158, 11, 0.08)' : 'rgba(251, 146, 60, 0.09)';
+          ctx.strokeStyle = lightMode ? 'rgba(217, 119, 6, 0.62)' : 'rgba(251, 191, 36, 0.64)';
+        } else if (b.goal === GOAL_REPLICATE) {
+          ctx.fillStyle = lightMode ? 'rgba(16, 185, 129, 0.07)' : 'rgba(52, 211, 153, 0.08)';
+          ctx.strokeStyle = lightMode ? 'rgba(5, 150, 105, 0.58)' : 'rgba(52, 211, 153, 0.60)';
+        } else {
+          ctx.fillStyle = lightMode ? 'rgba(71, 85, 105, 0.06)' : 'rgba(148, 163, 184, 0.07)';
+          ctx.strokeStyle = lightMode ? 'rgba(100, 116, 139, 0.42)' : 'rgba(148, 163, 184, 0.40)';
+        }
+        ctx.fill();
+        ctx.lineWidth = Math.max(1.1, Math.min(2.4, scale * 0.28));
+        ctx.stroke();
+      }
+    }
+
     // 4. Optional Emergent Macro-Body Contour Halos
     if (this.options.showHalos && analyzer?.latest?.topAssemblies) {
       const bodies = analyzer.latest.topAssemblies;
@@ -507,6 +575,53 @@ export class PixelRenderer {
         }
       }
 
+      // Exocytosed Vesicles (胞吐囊泡) & Endocytosis Engulfment Arcs (胞吞弧)
+      if (eng.vesicles && eng.vesicles.length > 0) {
+        const vRad = Math.max(1.6, Math.min(3.8, scale * 0.42));
+        for (let k = 0; k < eng.vesicles.length; k++) {
+          const v = eng.vesicles[k];
+          const sx = vpCX + (v.x - camX) * scale;
+          const sy = vpCY + (v.y - camY) * scale;
+          if (sx < -margin || sx > this.vpW + margin || sy < -margin || sy > this.vpH + margin) continue;
+          const alpha = Math.max(0.25, Math.min(0.92, v.life / Math.max(1, v.maxLife)));
+          if (v.kind === VES_NUTRIENT) {
+            ctx.fillStyle = lightMode ? `rgba(16, 185, 129, ${alpha.toFixed(2)})` : `rgba(110, 231, 183, ${alpha.toFixed(2)})`;
+            ctx.strokeStyle = lightMode ? `rgba(5, 150, 105, ${(alpha * 0.9).toFixed(2)})` : `rgba(209, 250, 229, ${(alpha * 0.85).toFixed(2)})`;
+          } else if (v.kind === VES_VENOM) {
+            ctx.fillStyle = lightMode ? `rgba(225, 29, 72, ${alpha.toFixed(2)})` : `rgba(251, 113, 133, ${alpha.toFixed(2)})`;
+            ctx.strokeStyle = lightMode ? `rgba(159, 18, 57, ${(alpha * 0.9).toFixed(2)})` : `rgba(254, 205, 211, ${(alpha * 0.85).toFixed(2)})`;
+          } else {
+            ctx.fillStyle = lightMode ? `rgba(147, 51, 234, ${alpha.toFixed(2)})` : `rgba(192, 132, 252, ${alpha.toFixed(2)})`;
+            ctx.strokeStyle = lightMode ? `rgba(107, 33, 168, ${(alpha * 0.9).toFixed(2)})` : `rgba(233, 213, 255, ${(alpha * 0.85).toFixed(2)})`;
+          }
+          ctx.beginPath();
+          ctx.arc(sx, sy, vRad, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.lineWidth = 0.85;
+          ctx.stroke();
+        }
+      }
+
+      if (eng.endocytosisEvents && eng.endocytosisEvents.length > 0) {
+        ctx.lineWidth = Math.max(1.1, Math.min(2.2, scale * 0.24));
+        for (let k = 0; k < eng.endocytosisEvents.length; k++) {
+          const ev = eng.endocytosisEvents[k];
+          const sx = vpCX + (ev.x - camX) * scale;
+          const sy = vpCY + (ev.y - camY) * scale;
+          if (sx < -margin || sx > this.vpW + margin || sy < -margin || sy > this.vpH + margin) continue;
+          const prog = 1 - ev.life / 14;
+          const alpha = (1 - prog) * 0.88;
+          const ang = Math.atan2(ev.uy, ev.ux);
+          const rad = Math.max(2.5, (1.85 - prog * 1.05) * scale);
+          ctx.strokeStyle = ev.kind === 1
+            ? (lightMode ? `rgba(234, 88, 12, ${alpha.toFixed(2)})` : `rgba(251, 146, 60, ${alpha.toFixed(2)})`)
+            : (lightMode ? `rgba(16, 185, 129, ${alpha.toFixed(2)})` : `rgba(52, 211, 153, ${alpha.toFixed(2)})`);
+          ctx.beginPath();
+          ctx.arc(sx, sy, rad, ang - 0.85, ang + 0.85);
+          ctx.stroke();
+        }
+      }
+
       // Localized Catapult Recoil Snap Chevrons (shows momentum launch bursting both ends apart!)
       if (eng.launchPops && eng.launchPops.length > 0) {
         ctx.lineWidth = Math.max(1.2, Math.min(2.2, scale * 0.26));
@@ -704,6 +819,22 @@ export class PixelRenderer {
           );
         }
       }
+      // Glowing Genetic Chromatin Double-Ring on Awakened Neural Cells (hasGenome === 1)
+      if (eng.type[i] === T_NEURON && eng.hasGenome[i] === 1 && pixelSize >= 3) {
+        const gRad = Math.max(3.2, pixelSize * 0.84);
+        ctx.strokeStyle = lightMode ? 'rgba(124, 58, 237, 0.78)' : 'rgba(196, 181, 253, 0.85)';
+        ctx.lineWidth = Math.max(1.0, scale * 0.18);
+        ctx.beginPath();
+        ctx.arc(sx, sy, gRad, 0, Math.PI * 2);
+        ctx.stroke();
+        if (pixelSize >= 5) {
+          ctx.strokeStyle = lightMode ? 'rgba(16, 185, 129, 0.65)' : 'rgba(110, 231, 183, 0.72)';
+          ctx.beginPath();
+          ctx.arc(sx, sy, gRad * 1.32, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+
       // Subtle localized mutation/speciation ring when a major genetic mutation occurs!
       if (eng.mutFlash[i] > 0.08) {
         const mf = eng.mutFlash[i];

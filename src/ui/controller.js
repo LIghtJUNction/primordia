@@ -2,12 +2,12 @@
 // Orchestrates Main Menu, Multi-Slot Saves, URL Sharing, Preset Worlds,
 // Seamless Climate Switching (preserving evolved life!), Zoom/Pinch Camera, & Physics Loop.
 
-import { PixelLifeEngine } from '../sim/engine.js?v=9';
-import { EcosystemAnalyzer } from '../sim/analytics.js?v=9';
-import { ATOM_TYPES, BOND_KINDS, DEFAULT_MATRIX, PRESETS, REPRO_MODES, cloneMatrix, randomizeMatrix } from '../sim/presets.js?v=9';
-import { PRESET_SAVES } from '../sim/preset_saves.js?v=9';
-import { MemoryStore, decodeShareCode, encodeShareCode } from '../sim/storage.js?v=9';
-import { PixelRenderer } from '../render/renderer.js?v=9';
+import { PixelLifeEngine } from '../sim/engine.js?v=10';
+import { EcosystemAnalyzer } from '../sim/analytics.js?v=10';
+import { ATOM_TYPES, BOND_KINDS, DEFAULT_MATRIX, PRESETS, REPRO_MODES, cloneMatrix, randomizeMatrix } from '../sim/presets.js?v=10';
+import { PRESET_SAVES } from '../sim/preset_saves.js?v=10';
+import { MemoryStore, decodeShareCode, encodeShareCode } from '../sim/storage.js?v=10';
+import { PixelRenderer } from '../render/renderer.js?v=10';
 
 const canvas = document.getElementById('world-canvas');
 const engine = new PixelLifeEngine({ presetId: 'vents' });
@@ -1343,69 +1343,74 @@ async function init() {
 }
 
 function loop() {
-  if (running) {
-    if (inMenu) {
-      engine.step(0.05);
-    } else if (speedMult === 'max') {
-      // Adaptive time-budgeted MAX Warp: runs as many physics steps as fit within 13ms per frame!
-      const t0 = performance.now();
-      let done = 0;
-      while (done < 48 && (done < 6 || performance.now() - t0 < 13)) {
+  try {
+    if (running) {
+      if (inMenu) {
         engine.step(0.05);
-        done++;
-      }
-    } else {
-      for (let s = 0; s < speedMult; s++) {
-        engine.step(0.05);
-      }
-    }
-  }
-
-  let selectedInfo = null;
-  if (!inMenu && selectedCell >= 0) {
-    const stillSameCell = engine.alive[selectedCell] && engine.uid[selectedCell] === selectedCellUid;
-    if (!stillSameCell) {
-      const survivor = lastSelectedCluster.find((m) => engine.alive[m.idx] && engine.uid[m.idx] === m.uid);
-      if (survivor) {
-        selectedCell = survivor.idx;
-        selectedCellUid = survivor.uid;
+      } else if (speedMult === 'max') {
+        // Adaptive time-budgeted MAX Warp: runs as many physics steps as fit within 13ms per frame!
+        const t0 = performance.now();
+        let done = 0;
+        while (done < 48 && (done < 6 || performance.now() - t0 < 13)) {
+          engine.step(0.05);
+          done++;
+        }
       } else {
-        selectedCell = -1;
-        selectedCellUid = 0;
-        lastSelectedCluster = [];
-        followSelected = false;
-        el.btnFollowOrg.classList.remove('active');
-        el.btnFollowOrg.textContent = '追踪';
-        updateOrganismInspector(null);
+        for (let s = 0; s < speedMult; s++) {
+          engine.step(0.05);
+        }
       }
     }
-    if (selectedCell >= 0) {
-      selectedInfo = analyzer.inspectAssembly(engine, selectedCell);
-      if (selectedInfo) {
-        lastSelectedCluster = captureClusterUids(selectedInfo.cells);
-        if (followSelected) renderer.focusWorld(selectedInfo.cx, selectedInfo.cy, null);
-      }
-    }
-  }
 
-  frameCount++;
-  if (!inMenu) {
-    if (frameCount % 6 === 0) {
-      el.zoomReadout.textContent = `${Math.round(renderer.zoom * 100)}%`;
-    }
-    if (frameCount % 14 === 0) {
-      const stats = analyzer.analyze(engine);
-      updateTelemetryUI(stats);
-      if (!el.inspectorSheet.classList.contains('hidden') && el.inspectorSheet.querySelector('#tab-org.active')) {
-        updateOrganismInspector(selectedInfo);
+    let selectedInfo = null;
+    if (!inMenu && selectedCell >= 0) {
+      const stillSameCell = engine.alive[selectedCell] && engine.uid[selectedCell] === selectedCellUid;
+      if (!stillSameCell) {
+        const survivor = lastSelectedCluster.find((m) => engine.alive[m.idx] && engine.uid[m.idx] === m.uid);
+        if (survivor) {
+          selectedCell = survivor.idx;
+          selectedCellUid = survivor.uid;
+        } else {
+          selectedCell = -1;
+          selectedCellUid = 0;
+          lastSelectedCluster = [];
+          followSelected = false;
+          el.btnFollowOrg.classList.remove('active');
+          el.btnFollowOrg.textContent = '追踪';
+          updateOrganismInspector(null);
+        }
       }
-    } else if (selectedInfo && frameCount % 4 === 0 && !el.inspectorSheet.classList.contains('hidden')) {
-      renderer.renderOrganismPreview(el.orgPreview, selectedInfo);
+      if (selectedCell >= 0) {
+        selectedInfo = analyzer.inspectAssembly(engine, selectedCell);
+        if (selectedInfo) {
+          lastSelectedCluster = captureClusterUids(selectedInfo.cells);
+          if (followSelected) renderer.focusWorld(selectedInfo.cx, selectedInfo.cy, null);
+        }
+      }
     }
-  }
 
-  renderer.render(analyzer, inMenu ? null : selectedInfo);
-  requestAnimationFrame(loop);
+    frameCount++;
+    if (!inMenu) {
+      if (frameCount % 6 === 0) {
+        el.zoomReadout.textContent = `${Math.round(renderer.zoom * 100)}%`;
+      }
+      if (frameCount % 14 === 0) {
+        const stats = analyzer.analyze(engine);
+        updateTelemetryUI(stats);
+        if (!el.inspectorSheet.classList.contains('hidden') && el.inspectorSheet.querySelector('#tab-org.active')) {
+          updateOrganismInspector(selectedInfo);
+        }
+      } else if (selectedInfo && frameCount % 4 === 0 && !el.inspectorSheet.classList.contains('hidden')) {
+        renderer.renderOrganismPreview(el.orgPreview, selectedInfo);
+      }
+    }
+
+    renderer.render(analyzer, inMenu ? null : selectedInfo);
+  } catch (err) {
+    console.error('[Primordia loop recovered]', err);
+  } finally {
+    requestAnimationFrame(loop);
+  }
 }
 
 init();

@@ -3,8 +3,8 @@
 // Dedicated totipotent Stem cells asymmetrically differentiate into specialized organs & visibly assemble embryos!
 // Online Reinforcement-Learning Neurons compute & iterate behavioral policies during life.
 
-import { EnvironmentFields } from './fields.js?v=9';
-import { ATOM_TYPES, DEFAULT_CONFIG, DEFAULT_MATRIX, PRESETS, cloneMatrix } from './presets.js?v=9';
+import { EnvironmentFields } from './fields.js?v=10';
+import { ATOM_TYPES, DEFAULT_CONFIG, DEFAULT_MATRIX, PRESETS, cloneMatrix } from './presets.js?v=10';
 
 export const MAX_CELLS = 3600;
 export const MAX_BONDS = 4;
@@ -33,6 +33,15 @@ export const BOND_STRUCT = 0; // Steady collagen structural ligament
 export const BOND_MUSCLE = 1; // Contractile muscle fiber (neural/myogenic rhythmic shortening)
 export const BOND_SPRING = 2; // Elastic catapult launcher (charges & snaps apart conserving momentum!)
 export const BOND_AXON   = 3; // High-speed long-reach bioelectric axon wire
+
+export const MAX_BODY_CELLS = 26; // Sovereign cell-body cap: organisms bud/divide instead of welding into mega-clumps
+export const VES_TOXIN    = 0;    // Exocytosed toxin waste vesicle
+export const VES_VENOM    = 1;    // Exocytosed bio-venom defense/predation vesicle
+export const VES_NUTRIENT = 2;    // Exocytosed nutrient vesicle (kin feeding / secretion)
+
+export const GOAL_NONE      = 0;  // Pre-neural protocell: chaotic drift, no locked genome yet
+export const GOAL_REPLICATE = 1;  // Awakened genome imperative: forage, endocytose & replicate self
+export const GOAL_PROTECT   = 2;  // Awakened genome imperative: evade, repair membrane & defend self
 
 const R_MAX = 11.0;
 const R_CORE = 2.15;
@@ -165,6 +174,18 @@ export class PixelLifeEngine {
     this.coopEventsTotal = 0;
     this.competeEventsTotal = 0;
 
+    // v10: Sovereign cell membranes, endocytosis/exocytosis vesicles & neural->genome awakening
+    this.hasGenome = new Uint8Array(MAX_CELLS);
+    this.bodyId = new Int32Array(MAX_CELLS);
+    this.bodyId.fill(-1);
+    this._bfsQueue = new Int32Array(MAX_CELLS);
+    this._bodyStats = [];
+    this.vesicles = [];
+    this.endocytosisEvents = [];
+    this.endocytosisTotal = 0;
+    this.exocytosisTotal = 0;
+    this.genomesAwakenedTotal = 0;
+
     this.loadPreset(this.config.presetId || 'vents');
   }
 
@@ -241,6 +262,14 @@ export class PixelLifeEngine {
     this.mutationsTotal = 0;
     this.coopEventsTotal = 0;
     this.competeEventsTotal = 0;
+    this.hasGenome.fill(0);
+    this.bodyId.fill(-1);
+    this._bodyStats.length = 0;
+    this.vesicles.length = 0;
+    this.endocytosisEvents.length = 0;
+    this.endocytosisTotal = 0;
+    this.exocytosisTotal = 0;
+    this.genomesAwakenedTotal = 0;
   }
 
   // Effective inertial mass per cell type (used for Newton's 2nd/3rd law & momentum-conserving catapult launches!)
@@ -314,6 +343,7 @@ export class PixelLifeEngine {
     }
 
     this.gValence[i] = 2 + ((Math.random() * 3) | 0);
+    this.hasGenome[i] = this.type[i] === T_NEURON ? 1 : 0;
     this.gBondLen[i] = 2.25 + Math.random() * 0.75;
     this.gKinBias[i] = 0.32 + Math.random() * 0.62;
     this.gAsym[i] = (Math.random() - 0.5) * 0.62;
@@ -441,6 +471,8 @@ export class PixelLifeEngine {
     const i = this.freeStack[--this.freeTop];
     this.alive[i] = 1;
     this.uid[i] = this.nextCellUid++;
+    this.hasGenome[i] = 0;
+    this.bodyId[i] = -1;
     this.bondCount[i] = 0;
     this.umbilicalParent[i] = -1;
     this.leechTarget[i] = -1;
@@ -544,11 +576,249 @@ export class PixelLifeEngine {
     return BOND_STRUCT;
   }
 
+  _countArmorBonds(i) {
+    const base = i * MAX_BONDS;
+    let c = 0;
+    for (let k = 0; k < MAX_BONDS; k++) {
+      const peer = this.bondPeer[base + k];
+      if (peer >= 0 && this.alive[peer] && this.type[peer] === T_ARMOR) c++;
+    }
+    return c;
+  }
+
+  _recomputeBodyStats() {
+    this.bodyId.fill(-1);
+    const stats = this._bodyStats;
+    stats.length = 0;
+    const q = this._bfsQueue;
+    let nextBody = 0;
+
+    for (let i = 0; i < MAX_CELLS; i++) {
+      if (!this.alive[i] || this.bodyId[i] >= 0) continue;
+      const bid = nextBody++;
+      let head = 0, tail = 0;
+      q[tail++] = i;
+      this.bodyId[i] = bid;
+
+      let sx = 0, sy = 0, sumE = 0;
+      let armorCount = 0, neuronCount = 0, genomeCells = 0;
+      let threatened = false;
+      const members = [];
+
+      while (head < tail) {
+        const cur = q[head++];
+        members.push(cur);
+        sx += this.x[cur];
+        sy += this.y[cur];
+        sumE += this.energy[cur];
+        const tc = this.type[cur];
+        if (tc === T_ARMOR) armorCount++;
+        if (tc === T_NEURON) neuronCount++;
+        if (this.hasGenome[cur]) genomeCells++;
+        if (this._touchForeign[cur] || this.leechTarget[cur] >= 0 || this.fangClamp[cur] >= 0) {
+          threatened = true;
+        }
+        const base = cur * MAX_BONDS;
+        for (let k = 0; k < MAX_BONDS; k++) {
+          const peer = this.bondPeer[base + k];
+          if (peer >= 0 && this.alive[peer] && this.bodyId[peer] < 0) {
+            this.bodyId[peer] = bid;
+            q[tail++] = peer;
+          }
+        }
+      }
+
+      const count = members.length;
+      const cx = sx / count;
+      const cy = sy / count;
+      let maxR2 = 2.25;
+      for (let m = 0; m < count; m++) {
+        const idx = members[m];
+        const dx = this.x[idx] - cx;
+        const dy = this.y[idx] - cy;
+        const d2 = dx * dx + dy * dy;
+        if (d2 > maxR2) maxR2 = d2;
+      }
+
+      // Neural -> Genetic Material Awakening: growing a Neuron locks in faithful heritable genome across the body!
+      const awakened = neuronCount > 0 || genomeCells > 0;
+      if (awakened && genomeCells < count) {
+        if (genomeCells === 0 && neuronCount > 0) this.genomesAwakenedTotal++;
+        for (let m = 0; m < count; m++) {
+          this.hasGenome[members[m]] = 1;
+        }
+      }
+
+      const avgEnergy = sumE / count;
+      const membraneGap = count >= 5 && armorCount < Math.max(2, Math.floor(count * 0.28));
+      let goal = GOAL_NONE;
+      if (awakened) {
+        goal = (threatened || avgEnergy < 0.56 || membraneGap) ? GOAL_PROTECT : GOAL_REPLICATE;
+      }
+
+      stats.push({
+        id: bid,
+        count,
+        cx,
+        cy,
+        radius: Math.sqrt(maxR2) + 1.45,
+        armorCount,
+        neuronCount,
+        hasGenome: awakened ? 1 : 0,
+        lineage: this.lineage[i],
+        goal,
+        avgEnergy,
+        members,
+      });
+    }
+  }
+
+  _exocytose(cellIdx, kind, dirX, dirY, amount) {
+    if (this.vesicles.length >= 240) return false;
+    const mag = Math.hypot(dirX, dirY);
+    const ux = mag > 1e-4 ? dirX / mag : Math.cos(Math.random() * Math.PI * 2);
+    const uy = mag > 1e-4 ? dirY / mag : Math.sin(Math.random() * Math.PI * 2);
+    const spd = kind === VES_VENOM ? 9.5 : (kind === VES_TOXIN ? 8.0 : 5.2);
+    const vx = this.vx[cellIdx] * 0.35 + ux * spd;
+    const vy = this.vy[cellIdx] * 0.35 + uy * spd;
+    this.vesicles.push({
+      x: this.x[cellIdx] + ux * 1.9,
+      y: this.y[cellIdx] + uy * 1.9,
+      vx,
+      vy,
+      kind,
+      amount,
+      lineage: this.lineage[cellIdx],
+      life: kind === VES_NUTRIENT ? 58 : 42,
+      maxLife: kind === VES_NUTRIENT ? 58 : 42,
+    });
+    // Newton's 3rd law recoil on exocytosis
+    const recoil = kind === VES_VENOM ? 0.95 : 0.55;
+    this.vx[cellIdx] -= ux * recoil;
+    this.vy[cellIdx] -= uy * recoil;
+    this.exocytosisTotal++;
+    return true;
+  }
+
+  _recordEndocytosis(x, y, ux, uy, kind = 0) {
+    this.endocytosisTotal++;
+    if (this.endocytosisEvents.length < 120) {
+      this.endocytosisEvents.push({ x, y, ux, uy, life: 14, kind });
+    }
+  }
+
+  _stepVesicles(dt) {
+    const W = this.worldW;
+    const H = this.worldH;
+    const gw = this.gridW;
+    const gh = this.gridH;
+    const invCell = 1 / R_MAX;
+    const drag = Math.exp(-dt * 2.2);
+
+    // Decay endocytosis visual arcs
+    for (let k = this.endocytosisEvents.length - 1; k >= 0; k--) {
+      this.endocytosisEvents[k].life--;
+      if (this.endocytosisEvents[k].life <= 0) this.endocytosisEvents.splice(k, 1);
+    }
+
+    for (let k = this.vesicles.length - 1; k >= 0; k--) {
+      const v = this.vesicles[k];
+      v.vx *= drag;
+      v.vy *= drag;
+      v.x += v.vx * dt;
+      v.y += v.vy * dt;
+      v.life--;
+
+      if (v.x < 2) { v.x = 2; v.vx = Math.abs(v.vx) * 0.5; }
+      else if (v.x > W - 2) { v.x = W - 2; v.vx = -Math.abs(v.vx) * 0.5; }
+      if (v.y < 2) { v.y = 2; v.vy = Math.abs(v.vy) * 0.5; }
+      else if (v.y > H - 2) { v.y = H - 2; v.vy = -Math.abs(v.vy) * 0.5; }
+
+      // Check local cell collision / endocytosis capture
+      let consumed = false;
+      const gx = Math.max(0, Math.min(gw - 1, (v.x * invCell) | 0));
+      const gy = Math.max(0, Math.min(gh - 1, (v.y * invCell) | 0));
+      outer: for (let oy = -1; oy <= 1; oy++) {
+        const ny = gy + oy;
+        if (ny < 0 || ny >= gh) continue;
+        for (let ox = -1; ox <= 1; ox++) {
+          const nx = gx + ox;
+          if (nx < 0 || nx >= gw) continue;
+          let j = this.gridHead[ny * gw + nx];
+          while (j >= 0) {
+            const dx = v.x - this.x[j];
+            const dy = v.y - this.y[j];
+            const d2 = dx * dx + dy * dy;
+            if (d2 < 7.84) { // radius 2.8
+              const tj = this.type[j];
+              if (v.kind === VES_NUTRIENT) {
+                const ageElapsed = v.maxLife - v.life;
+                if (ageElapsed >= 4 && (tj === T_DIGEST || tj === T_PUMP || tj === T_STEM || this.hasGenome[j])) {
+                  const maxE = tj === T_PUMP ? 4.8 : 2.35;
+                  this.energy[j] = Math.min(maxE, this.energy[j] + v.amount * 1.15);
+                  this.flash[j] = Math.max(this.flash[j], 0.55);
+                  const d = Math.sqrt(d2) || 1;
+                  this._recordEndocytosis(this.x[j], this.y[j], dx / d, dy / d, 0);
+                  consumed = true;
+                  break outer;
+                }
+              } else if (this.lineage[j] !== v.lineage) {
+                const resist = tj === T_ARMOR ? 0.80 : 0.15;
+                const dmg = (v.kind === VES_VENOM ? 0.42 : 0.24) * v.amount * (1 - resist);
+                this.energy[j] -= dmg;
+                this.flash[j] = Math.max(this.flash[j], 0.65);
+                if (v.kind === VES_VENOM) {
+                  this.fields.secreteVenom(v.x, v.y, v.amount * 0.55, v.lineage);
+                } else {
+                  this.fields.paintToxin(v.x, v.y, 4.0, v.amount * 0.45);
+                }
+                consumed = true;
+                break outer;
+              }
+            }
+            j = this.gridNext[j];
+          }
+        }
+      }
+
+      if (consumed) {
+        this.vesicles.splice(k, 1);
+      } else if (v.life <= 0) {
+        if (v.kind === VES_NUTRIENT) {
+          this.fields.addNutrient(v.x, v.y, v.amount * 0.85);
+        } else if (v.kind === VES_VENOM) {
+          this.fields.secreteVenom(v.x, v.y, v.amount * 0.75, v.lineage);
+        } else {
+          this.fields.paintToxin(v.x, v.y, 4.5, v.amount * 0.65);
+        }
+        this.vesicles.splice(k, 1);
+      }
+    }
+  }
+
   _addBond(a, b, forcedKind = -1) {
     if (a === b) return false;
     if (this.bondCount[a] >= this.gValence[a] || this.bondCount[b] >= this.gValence[b]) return false;
     if (this.bondCount[a] >= MAX_BONDS || this.bondCount[b] >= MAX_BONDS) return false;
     if (this._areBonded(a, b)) return false;
+
+    // 1-cell-thick membrane ring rule: Armor cells form clean hollow shells (max 2 Armor-Armor links)
+    if (this.type[a] === T_ARMOR && this.type[b] === T_ARMOR) {
+      if (this._countArmorBonds(a) >= 2 || this._countArmorBonds(b) >= 2) return false;
+    }
+
+    // Sovereign body size cap: never weld two separate bodies into a mega-clump > MAX_BODY_CELLS
+    const ba = this.bodyId[a];
+    const bb = this.bodyId[b];
+    const bodyA = ba >= 0 ? this._bodyStats[ba] : null;
+    const bodyB = bb >= 0 ? this._bodyStats[bb] : null;
+    if (bodyA && bodyB && ba !== bb) {
+      if (bodyA.count + bodyB.count > MAX_BODY_CELLS) return false;
+    } else if (bodyA && bb < 0) {
+      if (bodyA.count + 1 > MAX_BODY_CELLS) return false;
+    } else if (bodyB && ba < 0) {
+      if (bodyB.count + 1 > MAX_BODY_CELLS) return false;
+    }
 
     const baseA = a * MAX_BONDS;
     const baseB = b * MAX_BONDS;
@@ -568,6 +838,17 @@ export class PixelLifeEngine {
     this.bondCount[a]++;
     this.bondCount[b]++;
     this.bondTotal++;
+    if (bodyA && bodyB && ba !== bb) {
+      const merged = bodyA.count + bodyB.count;
+      bodyA.count = merged;
+      bodyB.count = merged;
+    } else if (bodyA && bb < 0) {
+      bodyA.count++;
+      this.bodyId[b] = ba;
+    } else if (bodyB && ba < 0) {
+      bodyB.count++;
+      this.bodyId[a] = bb;
+    }
     return true;
   }
 
@@ -662,8 +943,13 @@ export class PixelLifeEngine {
     this.expTurn[child] = (Math.random() - 0.5) * 0.5;
     this.policyIters[child] = (this.policyIters[parent] * 0.5) | 0;
 
-    // Copy & mutate 4-slot organ genome (track major macro-evolutionary mutations!)
-    const mut = this.config.mutationRate;
+    // Copy & mutate 4-slot organ genome:
+    // Pre-neural protocells (hasGenome=0) drift chaotically; once a Neuron awakens genetic material (hasGenome=1),
+    // heredity locks in with high fidelity so the organism faithfully replicates itself!
+    const parentHasGenome = this.hasGenome[parent] === 1;
+    this.hasGenome[child] = parentHasGenome ? 1 : 0;
+    const baseMut = this.config.mutationRate;
+    const mut = parentHasGenome ? baseMut * 0.42 : Math.min(0.85, baseMut * 2.3 + 0.16);
     const mutStd = mut * 0.42;
     let majorMut = 0;
     for (let s = 0; s < SLOTS; s++) {
@@ -823,9 +1109,21 @@ export class PixelLifeEngine {
       this.pAdhesion[child] = this.gAdhesion[child * SLOTS + chosenSlot];
       this.pDiffProb[child] = this.gDiffProb[child * SLOTS + chosenSlot];
 
+      if (this.type[child] === T_NEURON) {
+        if (!this.hasGenome[child]) this.genomesAwakenedTotal++;
+        this.hasGenome[child] = 1;
+      }
+
+      const pBid = this.bodyId[parent];
+      const pBodySize = (pBid >= 0 && this._bodyStats[pBid]) ? this._bodyStats[pBid].count : 1;
+      const shouldCytokinesis = pBodySize >= MAX_BODY_CELLS - 1;
       const bondAffinity = 0.5 * (this.pAdhesion[parent] + this.pAdhesion[child]) + 0.14;
-      if (this.umbilicalParent[parent] >= 0 || Math.random() < Math.min(0.96, bondAffinity)) {
+      if (!shouldCytokinesis && (this.umbilicalParent[parent] >= 0 || Math.random() < Math.min(0.96, bondAffinity))) {
         this._addBond(parent, child);
+      } else if (shouldCytokinesis) {
+        // Clean cytokinesis budding: daughter separates with gentle outward impulse as a new sovereign organism!
+        this.vx[child] += Math.cos(angle) * 2.8;
+        this.vy[child] += Math.sin(angle) * 2.8;
       }
     } else {
       // Differentiated somatic cells divide conservatively: usually same tissue type (or rare dedifferentiation to Stem)
@@ -834,13 +1132,23 @@ export class PixelLifeEngine {
       this.type[child] = dediff ? T_STEM : pType;
       this.pAdhesion[child] = this.pAdhesion[parent];
       this.pDiffProb[child] = this.pDiffProb[parent];
+      if (this.type[child] === T_NEURON) {
+        if (!this.hasGenome[child]) this.genomesAwakenedTotal++;
+        this.hasGenome[child] = 1;
+      }
 
+      const pBid = this.bodyId[parent];
+      const pBodySize = (pBid >= 0 && this._bodyStats[pBid]) ? this._bodyStats[pBid].count : 1;
+      const shouldCytokinesis = pBodySize >= MAX_BODY_CELLS - 1;
       let bondAffinity = 0.5 * (this.pAdhesion[parent] + this.pAdhesion[child]);
       if (pType === T_ARMOR || pType === T_PUMP || pType === T_NEURON || pType === T_DIGEST) {
         bondAffinity = Math.min(0.96, bondAffinity + 0.12);
       }
-      if (bondAffinity > 0.28 && Math.random() < Math.min(0.95, bondAffinity * 1.15)) {
+      if (!shouldCytokinesis && bondAffinity > 0.28 && Math.random() < Math.min(0.95, bondAffinity * 1.15)) {
         this._addBond(parent, child);
+      } else if (shouldCytokinesis) {
+        this.vx[child] += Math.cos(angle) * 2.6;
+        this.vy[child] += Math.sin(angle) * 2.6;
       }
     }
 
@@ -1015,8 +1323,12 @@ export class PixelLifeEngine {
       this.gridHead[b] = i;
     }
 
-    // 2. Step bounded PDE fields with live Cell Wall diffusion isolation
+    // 1.5 Recompute sovereign body topology, neural->genome awakening & sole dual goal (Protect vs Replicate)
+    this._recomputeBodyStats();
+
+    // 2. Step bounded PDE fields with live Cell Wall diffusion isolation + Exocytosis/Endocytosis vesicles
     this.fields.step(dt, this.config);
+    this._stepVesicles(dt);
 
     // 3. Pairwise local physics, STRICT Sensor-only vision, tactile Venom/Fang/Leech/Digest
     const M = this.matrix;
@@ -1087,14 +1399,31 @@ export class PixelLifeEngine {
                       this._touchForeign[i] = 1;
                     }
 
+                    const bi = this.bodyId[i];
+                    const bj = this.bodyId[j];
+                    const diffBody = bi >= 0 && bj >= 0 && bi !== bj;
+                    const sizeI = bi >= 0 && this._bodyStats[bi] ? this._bodyStats[bi].count : 1;
+                    const sizeJ = bj >= 0 && this._bodyStats[bj] ? this._bodyStats[bj].count : 1;
+
+                    // Strong inter-body cell-membrane repulsion keeps distinct organisms separated!
+                    if (diffBody && d < 4.35 && (ti === T_ARMOR || tj === T_ARMOR || (sizeI >= 3 && sizeJ >= 3))) {
+                      const mRep = ((4.35 - d) / 4.35) * 54.0;
+                      this.fx[i] -= ux * mRep;
+                      this.fy[i] -= uy * mRep;
+                    }
+
                     if (d < rCore) {
-                      const rep = ((rCore - d) / rCore) * 42.0;
+                      const rep = ((rCore - d) / rCore) * 44.0;
                       this.fx[i] -= ux * rep;
                       this.fy[i] -= uy * rep;
                     } else {
                       const kernel = 1 - Math.abs(d - midDist) * invMidRange;
                       if (kernel > 0) {
-                        const affinity = rowM[tj] + asymI * 0.18;
+                        let affinity = rowM[tj] + asymI * 0.18;
+                        // Prevent multi-cell bodies from pulling into giant solid clumps
+                        if (diffBody && sizeI >= 3 && sizeJ >= 3 && affinity > 0) {
+                          affinity *= 0.18;
+                        }
                         const mag = affinity * kernel * forceScale * thrustGain;
                         this.fx[i] += ux * mag;
                         this.fy[i] += uy * mag;
@@ -1119,13 +1448,34 @@ export class PixelLifeEngine {
                     const iDormant = this.eggTimer[i] > 0 || this.isGamete[i] === 1;
                     const jDormant = this.eggTimer[j] > 0 || this.isGamete[j] === 1;
 
-                    // Adhesion / Cell-Wall Sealing / Organ Pairing
+                    // Phagocytosis (胞吞): Digestive/Fang rim cells of a body can engulf weak free foreign cells!
+                    if (
+                      (isDigest || isFang) &&
+                      !iDormant &&
+                      !jDormant &&
+                      d2 < rBite2 &&
+                      linI !== this.lineage[j] &&
+                      this.bondCount[j] === 0 &&
+                      tj !== T_ARMOR &&
+                      this.energy[j] > 0.05 &&
+                      this.energy[j] < 0.62 &&
+                      sizeI >= 3 &&
+                      this.energy[i] < 2.2
+                    ) {
+                      this.energy[i] = Math.min(2.35, this.energy[i] + this.energy[j] * 0.78);
+                      this.flash[i] = 0.8;
+                      this._recordEndocytosis(xi, yi, ux, uy, 1);
+                      this._killCell(j);
+                      j = this.gridNext[j];
+                      continue;
+                    }
+
+                    // Adhesion / Cell-Wall Sealing / Organ Pairing (Zero foreign welding across sovereign bodies!)
                     if (i < j && d2 < rBond2 && !iDormant && !jDormant) {
-                      if (this.bondCount[i] < this.gValence[i] && this.bondCount[j] < this.gValence[j]) {
-                        const sameLin = linI === this.lineage[j];
-                        const kinFactor = sameLin
-                          ? 1.0
-                          : 0.26 + 0.74 * (1 - this.gKinBias[i]) * (1 - this.gKinBias[j]);
+                      const sameLin = linI === this.lineage[j];
+                      const allowCrossBody = sameLin && (sizeI + sizeJ <= MAX_BODY_CELLS);
+                      if (allowCrossBody && this.bondCount[i] < this.gValence[i] && this.bondCount[j] < this.gValence[j]) {
+                        const kinFactor = 1.0;
                         let structBonus = 0;
                         if (ti === T_ARMOR && (tj === T_ARMOR || tj === T_PUMP)) structBonus = 0.30;
                         else if ((isVenom && (tj === T_DIGEST || tj === T_ARMOR)) || (tj === T_VENOM && (isDigest || ti === T_ARMOR))) {
@@ -1578,13 +1928,47 @@ export class PixelLifeEngine {
       if (!this.alive[i]) continue;
 
       const ti = this.type[i];
+      const bid = this.bodyId[i];
+      const body = bid >= 0 ? this._bodyStats[bid] : null;
+      const bodyGoal = body ? body.goal : GOAL_NONE;
       this.fields.sampleAndGrad(this.x[i], this.y[i], env);
+
+      // --- Radial Membrane Turgor & Cytoplasmic Organelle Containment (Hollow Cell-Membrane Architecture) ---
+      if (body && body.count >= 4) {
+        const rx = this.x[i] - body.cx;
+        const ry = this.y[i] - body.cy;
+        const dist = Math.hypot(rx, ry);
+        const targetR = Math.max(2.6, Math.sqrt(body.count) * 1.48);
+        const isRim = ti === T_ARMOR || ti === T_SENSOR || ti === T_MOTOR || ti === T_FANG || ti === T_VENOM || ti === T_LEECH || ti === T_PUMP;
+        if (dist > 0.08) {
+          const ux = rx / dist;
+          const uy = ry / dist;
+          if (isRim) {
+            // Surface membrane & rim organs maintain a crisp hollow ring around the interior cavity
+            const err = targetR - dist;
+            const kShell = ti === T_ARMOR ? 14.0 : 8.5;
+            this.fx[i] += ux * Math.max(-18, Math.min(18, err * kShell));
+            this.fy[i] += uy * Math.max(-18, Math.min(18, err * kShell));
+          } else {
+            // Interior organelles (Neuron, Stem, Photo, Digest, Spore) stay protected inside the membrane cavity
+            const innerR = targetR * 0.58;
+            if (dist > innerR) {
+              const pull = Math.min(14, (dist - innerR) * 8.5);
+              this.fx[i] -= ux * pull;
+              this.fy[i] -= uy * pull;
+            }
+          }
+        }
+      }
 
       // --- Dedicated Local Sensor & Online RL Policy-Iterating Neuron ---
       if (ti === T_SENSOR) {
         // ONLY Sensor reads local environmental gradients & neighbor detections!
-        const sx = env.glx * 2.4 + env.gnx * 2.4 - env.gtx * 4.0 + this._senseX[i] * 0.82;
-        const sy = env.gly * 2.4 + env.gny * 2.4 - env.gty * 4.0 + this._senseY[i] * 0.82;
+        // Awakened neural bodies focus strictly on their dual goal: Protect Self vs Replicate Self
+        const seekGain = bodyGoal === GOAL_REPLICATE ? 1.45 : (bodyGoal === GOAL_PROTECT ? 0.65 : 1.0);
+        const evadeGain = bodyGoal === GOAL_PROTECT ? 1.65 : 1.0;
+        const sx = (env.glx * 2.4 + env.gnx * 2.4) * seekGain - env.gtx * 4.0 * evadeGain + this._senseX[i] * 0.85 * evadeGain;
+        const sy = (env.gly * 2.4 + env.gny * 2.4) * seekGain - env.gty * 4.0 * evadeGain + this._senseY[i] * 0.85 * evadeGain;
         const mag = Math.hypot(sx, sy);
         if (mag > 0.015) {
           const inv = 1 / (mag + 0.12);
@@ -1649,7 +2033,7 @@ export class PixelLifeEngine {
         this.sigY[i] *= 0.8;
       }
 
-      // --- Atomic Pump: Transmembrane Nutrient Enrichment & Toxin Expulsion ---
+      // --- Atomic Pump: Transmembrane Nutrient Enrichment + Exocytosis Toxin Expulsion ---
       if (ti === T_PUMP && this.energy[i] > 0.25 && (this.tick + i) % 3 === 0) {
         const bMag = Math.hypot(this._bodyDirX[i], this._bodyDirY[i]);
         if (bMag > 0.05) {
@@ -1657,15 +2041,53 @@ export class PixelLifeEngine {
           const inY = this._bodyDirY[i] / bMag;
           const neuralBoost = this._inN[i] > 0 && this._inA[i] > 0.1 ? 1.55 : 1.0;
           this.fields.pumpTransport(this.x[i], this.y[i], inX, inY, 0.30 * neuralBoost * dt * 3);
+          // Exocytosis (胞吐): expel internal toxin droplets outward across the membrane
+          if ((env.t > 0.14 || bodyGoal === GOAL_PROTECT) && (this.tick + i) % 15 === 0) {
+            this._exocytose(i, VES_TOXIN, -inX, -inY, 0.35 + env.t * 0.5);
+          }
+          // Surplus nutrient vesicle secretion to feed kin/daughters during replication
+          if (this.energy[i] > 2.3 && bodyGoal === GOAL_REPLICATE && (this.tick + i) % 24 === 0) {
+            if (this._exocytose(i, VES_NUTRIENT, -inX, -inY, 0.38)) {
+              this.energy[i] -= 0.34;
+            }
+          }
         }
       }
 
-      // --- Atomic Venom Gland: Strictly tactile contact OR neural command (ZERO god-view!) ---
+      // --- GOAL_PROTECT Membrane Repair: Stem cells patch membrane gaps by differentiating into Armor ---
+      if (ti === T_STEM && bodyGoal === GOAL_PROTECT && body && body.count >= 5 && this.energy[i] > 0.55) {
+        if (body.armorCount < Math.ceil(body.count * 0.34) && (this.tick + i) % 18 === 0) {
+          this.type[i] = T_ARMOR;
+          this.flash[i] = 0.75;
+          body.armorCount++;
+        }
+      }
+
+      // --- Atomic Venom Gland: Strictly tactile contact OR neural/protect command + Venom Exocytosis ---
       if (ti === T_VENOM && this.energy[i] > 0.32) {
         const neuralFire = this._inN[i] > 0 && this._inA[i] / this._inN[i] > 0.14;
-        if (this._touchForeign[i] || neuralFire) {
+        if (this._touchForeign[i] || neuralFire || (bodyGoal === GOAL_PROTECT && (this.tick + i) % 20 === 0)) {
           this.fields.secreteVenom(this.x[i], this.y[i], 0.68 * dt, this.lineage[i]);
           this.energy[i] -= 0.032 * dt;
+          if ((this.tick + i) % 14 === 0) {
+            const ox = body ? (this.x[i] - body.cx) : (Math.random() - 0.5);
+            const oy = body ? (this.y[i] - body.cy) : (Math.random() - 0.5);
+            this._exocytose(i, VES_VENOM, ox, oy, 0.55);
+          }
+        }
+      }
+
+      // --- Pinocytosis (胞饮/胞吞): Active engulfment of rich local nutrient pockets ---
+      if ((ti === T_DIGEST || ti === T_PUMP || bodyGoal === GOAL_REPLICATE) && env.n > 0.24 && (this.tick + i) % 16 === 0) {
+        const take = this.fields.consumeNutrient(env.idx, bodyGoal === GOAL_REPLICATE ? 0.24 : 0.16);
+        if (take > 0.02) {
+          const maxE = ti === T_PUMP ? 4.8 : 2.35;
+          this.energy[i] = Math.min(maxE, this.energy[i] + take * 1.38);
+          const gMag = Math.hypot(env.gnx, env.gny);
+          const ux = gMag > 1e-4 ? env.gnx / gMag : (body ? (this.x[i] - body.cx) : 1);
+          const uy = gMag > 1e-4 ? env.gny / gMag : (body ? (this.y[i] - body.cy) : 0);
+          const uLen = Math.hypot(ux, uy) || 1;
+          this._recordEndocytosis(this.x[i], this.y[i], ux / uLen, uy / uLen, 0);
         }
       }
 
@@ -1705,8 +2127,20 @@ export class PixelLifeEngine {
       if (isLaunched) this.launchBoost[i]--;
       const effDrag = isLaunched ? 0.945 : drag;
       const effMaxSpd = isLaunched ? 15.0 : maxSpeed;
-      let vx = (this.vx[i] + this.fx[i] * invMass * dt) * effDrag;
-      let vy = (this.vy[i] + this.fy[i] * invMass * dt) * effDrag;
+      // Anti-freeze force clamp & NaN guard
+      let fxi = this.fx[i];
+      let fyi = this.fy[i];
+      if (!Number.isFinite(fxi)) fxi = 0;
+      else if (fxi > 220) fxi = 220;
+      else if (fxi < -220) fxi = -220;
+      if (!Number.isFinite(fyi)) fyi = 0;
+      else if (fyi > 220) fyi = 220;
+      else if (fyi < -220) fyi = -220;
+
+      let vx = (this.vx[i] + fxi * invMass * dt) * effDrag;
+      let vy = (this.vy[i] + fyi * invMass * dt) * effDrag;
+      if (!Number.isFinite(vx)) vx = 0;
+      if (!Number.isFinite(vy)) vy = 0;
       const spd2 = vx * vx + vy * vy;
       if (spd2 > effMaxSpd * effMaxSpd) {
         const s = effMaxSpd / Math.sqrt(spd2);
@@ -1718,6 +2152,8 @@ export class PixelLifeEngine {
       this.prevY[i] = this.y[i];
       let nx = this.x[i] + vx * dt;
       let ny = this.y[i] + vy * dt;
+      if (!Number.isFinite(nx)) nx = W * 0.5;
+      if (!Number.isFinite(ny)) ny = H * 0.5;
       if (nx < 2.2) { nx = 2.2; if (vx < 0) vx = -vx * 0.6; }
       else if (nx > W - 2.2) { nx = W - 2.2; if (vx > 0) vx = -vx * 0.6; }
       if (ny < 2.2) { ny = 2.2; if (vy < 0) vy = -vy * 0.6; }
@@ -1803,10 +2239,11 @@ export class PixelLifeEngine {
       const basal = (baseRate * synDiscount + speedCost + crowdCost) * metabScale * dt;
 
       const maxE = ti === T_PUMP ? 4.8 : 2.35;
-      this.energy[i] = Math.min(maxE, this.energy[i] + photoGain + nutGain - stressDrain - venomDrain - basal);
+      const nextE = this.energy[i] + photoGain + nutGain - stressDrain - venomDrain - basal;
+      this.energy[i] = Number.isFinite(nextE) ? Math.min(maxE, nextE) : 0.2;
       this.age[i] += 1;
 
-      // Division Thresholds: Stem & Spore are the primary fast dividers; differentiated somatic cells divide conservatively!
+      // Division Thresholds: Stem & Spore are primary dividers; awakened neural bodies modulate division by Sole Dual Goal!
       let divThresh = 1.62;
       let canDivide = true;
       if (ti === T_STEM) {
@@ -1827,6 +2264,12 @@ export class PixelLifeEngine {
         }
       } else if (ti === T_PUMP) {
         divThresh = 2.9;
+      }
+
+      if (bodyGoal === GOAL_REPLICATE) {
+        divThresh = Math.max(0.82, divThresh - 0.16);
+      } else if (bodyGoal === GOAL_PROTECT) {
+        divThresh += 0.34;
       }
 
       if (this.energy[i] <= 0 || this.age[i] > this.maxAge[i]) {
@@ -1923,6 +2366,7 @@ export class PixelLifeEngine {
     const gHueShift = new Float32Array(n);
     const eggTimer = new Uint16Array(n);
     const isGamete = new Uint8Array(n);
+    const hasGenome = new Uint8Array(n);
 
     const gSynGain = new Float32Array(n);
     const gSynMem = new Float32Array(n);
@@ -1971,6 +2415,7 @@ export class PixelLifeEngine {
       gHueShift[k] = this.gHueShift[oi];
       eggTimer[k] = this.eggTimer[oi];
       isGamete[k] = this.isGamete[oi];
+      hasGenome[k] = this.hasGenome[oi];
       gSynGain[k] = this.gSynGain[oi];
       gSynMem[k] = this.gSynMem[oi];
       gSynTurn[k] = this.gSynTurn[oi];
@@ -2018,7 +2463,7 @@ export class PixelLifeEngine {
       x, y, vx, vy, energy, age, maxAge, lineage, generation, slot, type,
       gType, gAdhesion, gDiffProb,
       gValence, gBondLen, gKinBias, gAsym, gBudSize, gReproMode, gBondKind, gSense, gHueShift,
-      gSynGain, gSynMem, gSynTurn, gSynBias, gLearnRate, mem, pi, umb, lch, eggTimer, isGamete,
+      gSynGain, gSynMem, gSynTurn, gSynBias, gLearnRate, mem, pi, umb, lch, eggTimer, isGamete, hasGenome,
       bonds: new Int32Array(bonds),
       bondKinds: new Uint8Array(bondKinds),
       bondCharges: new Float32Array(bondCharges),
@@ -2103,6 +2548,7 @@ export class PixelLifeEngine {
       this.gHueShift[i] = snap.gHueShift ? snap.gHueShift[k] : 0;
       this.eggTimer[i] = snap.eggTimer ? snap.eggTimer[k] : 0;
       this.isGamete[i] = snap.isGamete ? snap.isGamete[k] : 0;
+      this.hasGenome[i] = snap.hasGenome ? snap.hasGenome[k] : (this.type[i] === T_NEURON ? 1 : 0);
       this.gSynGain[i] = snap.gSynGain ? snap.gSynGain[k] : 1.0;
       this.gSynMem[i] = snap.gSynMem ? snap.gSynMem[k] : 0.4;
       this.gSynTurn[i] = snap.gSynTurn ? snap.gSynTurn[k] : 0;
