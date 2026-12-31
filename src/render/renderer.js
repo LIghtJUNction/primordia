@@ -2,7 +2,7 @@
 // Features: studio petri-dish boundary frame, 12-hue bioluminescence, color-tinted bonds,
 // live bioelectric neural sparks, visible umbilical embryo cords, and Retina organism microscope.
 
-import { MAX_BONDS, MAX_CELLS, T_FANG, T_LEECH, T_NEURON, T_SENSOR } from '../sim/engine.js';
+import { MAX_BONDS, MAX_CELLS, T_FANG, T_LEECH, T_NEURON, T_SENSOR } from '../sim/engine.js?v=8';
 
 export class PixelRenderer {
   constructor(canvas, engine) {
@@ -356,6 +356,11 @@ export class PixelRenderer {
           const j = eng.bondPeer[base + b];
           if (j < 0 || j <= i || !eng.alive[j]) continue;
 
+          // Ironclad distance guard: NEVER draw any line longer than 10 world units!
+          const bdxw = eng.x[j] - eng.x[i];
+          const bdyw = eng.y[j] - eng.y[i];
+          if (bdxw * bdxw + bdyw * bdyw > 100) continue;
+
           const sxj = vpCX + (eng.x[j] - camX) * scale;
           const syj = vpCY + (eng.y[j] - camY) * scale;
           const isUmbilical = eng.umbilicalParent[i] === j || eng.umbilicalParent[j] === i;
@@ -538,6 +543,29 @@ export class PixelRenderer {
       // Smooth sub-pixel positioning prevents 1px snapping jitter while keeping crisp integer square size
       const rx = sx - halfPx;
       const ry = sy - halfPx;
+
+      // --- Special Crisp Visuals for Oviparous Armored Eggs & Motile Sexual Gametes ---
+      if (eng.eggTimer[i] > 0) {
+        // Armored yolk egg: warm amber-ivory core + protective unbroken eggshell ring!
+        ctx.fillStyle = lightMode ? '#D97706' : '#FDE68A';
+        ctx.fillRect(rx, ry, pixelSize, pixelSize);
+        ctx.strokeStyle = lightMode ? 'rgba(180, 83, 9, 0.72)' : 'rgba(255, 224, 130, 0.78)';
+        ctx.lineWidth = Math.max(1, scale * 0.20);
+        ctx.beginPath();
+        ctx.arc(sx, sy, Math.max(3, pixelSize * 0.88), 0, Math.PI * 2);
+        ctx.stroke();
+        continue;
+      }
+
+      if (eng.isGamete[i] === 1) {
+        // Motile haploid gamete: sleek luminous pearl-violet micro-gem seeking fertilization!
+        const gSz = Math.max(2, Math.round(pixelSize * 0.76));
+        const hg = gSz * 0.5;
+        ctx.fillStyle = lightMode ? '#7C3AED' : '#DDD6FE';
+        ctx.fillRect(sx - hg, sy - hg, gSz, gSz);
+        continue;
+      }
+
       ctx.fillStyle = `rgb(${r | 0},${g | 0},${b | 0})`;
       ctx.fillRect(rx, ry, pixelSize, pixelSize);
 

@@ -3,8 +3,8 @@
 // Dedicated totipotent Stem cells asymmetrically differentiate into specialized organs & visibly assemble embryos!
 // Online Reinforcement-Learning Neurons compute & iterate behavioral policies during life.
 
-import { EnvironmentFields } from './fields.js';
-import { ATOM_TYPES, DEFAULT_CONFIG, DEFAULT_MATRIX, PRESETS, cloneMatrix } from './presets.js';
+import { EnvironmentFields } from './fields.js?v=8';
+import { ATOM_TYPES, DEFAULT_CONFIG, DEFAULT_MATRIX, PRESETS, cloneMatrix } from './presets.js?v=8';
 
 export const MAX_CELLS = 3600;
 export const MAX_BONDS = 4;
@@ -23,6 +23,11 @@ export const T_MOTOR = 8;   // Blind Muscle/Flagellum (MUST be driven by Sensor/
 export const T_SENSOR = 9;  // ONLY External Sensory Organ (local field gradients + local neighbor vision)
 export const T_NEURON = 10; // Online RL Strategy-Iterating Brain Cell
 export const T_SPORE = 11;  // Visible Umbilical Embryo Assembly Organ (buds Stem embryos)
+
+export const REPRO_VIVIPAROUS = 0; // Umbilical live-birth embryo assembly
+export const REPRO_OVIPAROUS  = 1; // Armored yolk egg incubation & hatching
+export const REPRO_SPORE      = 2; // Multi-propagule lightweight drifting micro-spores
+export const REPRO_SEXUAL     = 3; // Motile gametes that fuse & genetically recombine!
 
 const R_MAX = 11.0;
 const R_CORE = 2.15;
@@ -87,8 +92,13 @@ export class PixelLifeEngine {
     this.gKinBias = new Float32Array(MAX_CELLS);
     this.gAsym = new Float32Array(MAX_CELLS);
     this.gBudSize = new Uint8Array(MAX_CELLS);
+    this.gReproMode = new Uint8Array(MAX_CELLS); // 0:Viviparous, 1:Oviparous, 2:Spore, 3:Sexual (evolvable!)
     this.gSense = new Float32Array(MAX_CELLS);
     this.gHueShift = new Float32Array(MAX_CELLS);
+
+    // Reproductive physical states (zero hardcoding — purely local cell states!)
+    this.eggTimer = new Uint16Array(MAX_CELLS); // > 0: incubating inside armored eggshell!
+    this.isGamete = new Uint8Array(MAX_CELLS);  // 1: motile haploid gamete seeking fertilization!
 
     // Evolvable + Online-Learnable Synaptic Policy Weights (RL Brain!)
     this.gSynGain = new Float32Array(MAX_CELLS);
@@ -134,6 +144,7 @@ export class PixelLifeEngine {
     this.maxGeneration = 1;
     this.birthsTotal = 0;
     this.deathsTotal = 0;
+    this.fertilizationsTotal = 0;
 
     this.loadPreset(this.config.presetId || 'vents');
   }
@@ -170,9 +181,13 @@ export class PixelLifeEngine {
     this.bondCount.fill(0);
     this.umbilicalParent.fill(-1);
     this.leechTarget.fill(-1);
+    this.leechTargetUid.fill(0);
     this.leechAge.fill(0);
     this.fangMode.fill(0);
     this.fangClamp.fill(-1);
+    this.fangClampUid.fill(0);
+    this.eggTimer.fill(0);
+    this.isGamete.fill(0);
     this.flash.fill(0);
     this.sigA.fill(0);
     this.sigX.fill(0);
@@ -193,6 +208,7 @@ export class PixelLifeEngine {
     this.maxGeneration = 1;
     this.birthsTotal = 0;
     this.deathsTotal = 0;
+    this.fertilizationsTotal = 0;
   }
 
   seedRandomSoup(count = 560) {
@@ -261,8 +277,11 @@ export class PixelLifeEngine {
     this.gKinBias[i] = 0.32 + Math.random() * 0.62;
     this.gAsym[i] = (Math.random() - 0.5) * 0.62;
     this.gBudSize[i] = 2 + ((Math.random() * 2) | 0);
+    this.gReproMode[i] = (Math.random() * 4) | 0; // All 4 reproduction strategies start in the soup and compete!
     this.gSense[i] = Math.random();
     this.gHueShift[i] = (Math.random() - 0.5) * 32;
+    this.eggTimer[i] = 0;
+    this.isGamete[i] = 0;
 
     this.gSynGain[i] = (Math.random() - 0.25) * 2.6;
     this.gSynMem[i] = (Math.random() - 0.4) * 1.6;
@@ -347,7 +366,10 @@ export class PixelLifeEngine {
       this.gKinBias[ni] = this.gKinBias[oi];
       this.gAsym[ni] = this.gAsym[oi];
       this.gBudSize[ni] = this.gBudSize[oi];
+      this.gReproMode[ni] = this.gReproMode[oi];
       this.gSense[ni] = this.gSense[oi];
+      this.eggTimer[ni] = 0;
+      this.isGamete[ni] = 0;
       this.gHueShift[ni] = this.gHueShift[oi];
       this.gSynGain[ni] = this.gSynGain[oi];
       this.gSynMem[ni] = this.gSynMem[oi];
@@ -379,9 +401,13 @@ export class PixelLifeEngine {
     this.bondCount[i] = 0;
     this.umbilicalParent[i] = -1;
     this.leechTarget[i] = -1;
+    this.leechTargetUid[i] = 0;
     this.leechAge[i] = 0;
     this.fangMode[i] = 0;
     this.fangClamp[i] = -1;
+    this.fangClampUid[i] = 0;
+    this.eggTimer[i] = 0;
+    this.isGamete[i] = 0;
     const base = i * MAX_BONDS;
     this.bondPeer[base] = -1;
     this.bondPeer[base + 1] = -1;
@@ -406,7 +432,11 @@ export class PixelLifeEngine {
     this.bondCount[i] = 0;
     this.umbilicalParent[i] = -1;
     this.leechTarget[i] = -1;
+    this.leechTargetUid[i] = 0;
     this.fangClamp[i] = -1;
+    this.fangClampUid[i] = 0;
+    this.eggTimer[i] = 0;
+    this.isGamete[i] = 0;
 
     const residual = 0.42 + Math.max(0, this.energy[i]) * 0.80;
     this.fields.addNutrient(this.x[i], this.y[i], residual);
@@ -568,6 +598,11 @@ export class PixelLifeEngine {
     if (Math.random() < mut * 0.35) budS = Math.max(2, Math.min(4, budS + (Math.random() < 0.5 ? -1 : 1)));
     this.gBudSize[child] = budS;
 
+    // Reproduction strategy itself evolves via mutation!
+    let rMode = this.gReproMode[parent];
+    if (Math.random() < mut * 0.14) rMode = (Math.random() * 4) | 0;
+    this.gReproMode[child] = rMode;
+
     let sense = this.gSense[parent];
     if (Math.random() < mut * 0.5) sense = Math.max(0, Math.min(1, sense + (Math.random() - 0.5) * 0.26));
     this.gSense[child] = sense;
@@ -596,15 +631,47 @@ export class PixelLifeEngine {
     this.gSynBias[child] = sb;
     this.gLearnRate[child] = lr;
 
-    // --- Stem-Cell Differentiation Logic (Zero hardcoding!) ---
+    // --- Evolvable Multi-Strategy Reproduction (Viviparous / Oviparous / Spore / Sexual!) ---
     if (pType === T_SPORE) {
-      // Spore buds a totipotent Pearl-White Stem embryo attached via visible umbilical cord!
+      const mode = this.gReproMode[parent];
       this.slot[child] = 0;
       this.type[child] = T_STEM;
       this.pAdhesion[child] = this.gAdhesion[child * SLOTS];
       this.pDiffProb[child] = this.gDiffProb[child * SLOTS];
-      if (this._addBond(parent, child)) {
-        this.umbilicalParent[child] = parent;
+
+      if (mode === REPRO_VIVIPAROUS) {
+        // 0) 胎生: Attached Stem embryo visibly grows cell-by-cell on umbilical cord!
+        if (this._addBond(parent, child)) {
+          this.umbilicalParent[child] = parent;
+        }
+      } else if (mode === REPRO_OVIPAROUS) {
+        // 1) 卵生: Armored high-yolk egg laid gently beside parent; incubates safely then hatches!
+        const yolk = Math.min(1.48, this.energy[parent] * 0.72 + this.energy[child]);
+        this.energy[parent] = Math.max(0.24, this.energy[parent] * 0.42);
+        this.energy[child] = yolk;
+        this.eggTimer[child] = 95 + ((Math.random() * 65) | 0);
+        this.vx[child] = this.vx[parent] * 0.3 + Math.cos(angle) * 1.4;
+        this.vy[child] = this.vy[parent] * 0.3 + Math.sin(angle) * 1.4;
+      } else if (mode === REPRO_SPORE) {
+        // 2) 孢子: Releases 2 lightweight drifting micro-spores to colonize distant habitats!
+        this.energy[child] = Math.max(0.42, this.energy[child] * 0.78);
+        this.vx[child] = Math.cos(angle) * 4.4;
+        this.vy[child] = Math.sin(angle) * 4.4;
+        // Second sister micro-spore launched at complementary angle if capacity allows
+        if (this.aliveCount < MAX_CELLS - 6 && this.energy[parent] > 0.38) {
+          this._spawnMicroSpore(parent, angle + 0.9, false);
+        }
+      } else {
+        // 3) 有性生殖: Releases motile haploid gametes that actively swim & fuse with non-kin gametes for crossover!
+        this.isGamete[child] = 1;
+        this.energy[child] = Math.max(0.56, this.energy[child] * 0.94);
+        this.maxAge[child] = 960;
+        this.expTurn[child] = angle;
+        this.vx[child] = Math.cos(angle) * 4.4;
+        this.vy[child] = Math.sin(angle) * 4.4;
+        if (this.aliveCount < MAX_CELLS - 6 && this.energy[parent] > 0.36) {
+          this._spawnMicroSpore(parent, angle + 1.8, true);
+        }
       }
     } else if (pType === T_STEM) {
       // Asymmetric Stem-Cell Division!
@@ -650,6 +717,124 @@ export class PixelLifeEngine {
 
     this.birthsTotal++;
     return child;
+  }
+
+  // Sister micro-spore / sister gamete helper for REPRO_SPORE & REPRO_SEXUAL
+  _spawnMicroSpore(parent, angle, asGamete = false) {
+    const child = this._allocCell();
+    if (child < 0) return -1;
+    const W = this.worldW;
+    const H = this.worldH;
+    const dist = 2.4;
+    this.x[child] = Math.max(3, Math.min(W - 3, this.x[parent] + Math.cos(angle) * dist));
+    this.y[child] = Math.max(3, Math.min(H - 3, this.y[parent] + Math.sin(angle) * dist));
+    this.prevX[child] = this.x[parent];
+    this.prevY[child] = this.y[parent];
+    this.vx[child] = Math.cos(angle) * 4.6;
+    this.vy[child] = Math.sin(angle) * 4.6;
+    const share = Math.min(asGamete ? 0.50 : 0.46, this.energy[parent] * 0.45);
+    this.energy[parent] -= share;
+    this.energy[child] = Math.max(0.46, share);
+    this.lastEnergy[child] = this.energy[child];
+    this.age[child] = 0;
+    this.maxAge[child] = asGamete ? 960 : 2800 + Math.random() * 1800;
+    this.isGamete[child] = asGamete ? 1 : 0;
+    this.expTurn[child] = angle;
+    this.lineage[child] = this.lineage[parent];
+    this.generation[child] = this.generation[parent] + 1;
+    if (this.generation[child] > this.maxGeneration) this.maxGeneration = this.generation[child];
+    this.slot[child] = 0;
+    this.type[child] = T_STEM;
+
+    for (let s = 0; s < SLOTS; s++) {
+      const dst = child * SLOTS + s;
+      const src = parent * SLOTS + s;
+      this.gType[dst] = this.gType[src];
+      this.gAdhesion[dst] = this.gAdhesion[src];
+      this.gDiffProb[dst] = this.gDiffProb[src];
+    }
+    this.pAdhesion[child] = this.gAdhesion[child * SLOTS];
+    this.pDiffProb[child] = this.gDiffProb[child * SLOTS];
+    this.gValence[child] = this.gValence[parent];
+    this.gBondLen[child] = this.gBondLen[parent];
+    this.gKinBias[child] = this.gKinBias[parent];
+    this.gAsym[child] = this.gAsym[parent];
+    this.gBudSize[child] = this.gBudSize[parent];
+    this.gReproMode[child] = this.gReproMode[parent];
+    this.gSense[child] = this.gSense[parent];
+    this.gHueShift[child] = this.gHueShift[parent];
+    this.gSynGain[child] = this.gSynGain[parent];
+    this.gSynMem[child] = this.gSynMem[parent];
+    this.gSynTurn[child] = this.gSynTurn[parent];
+    this.gSynBias[child] = this.gSynBias[parent];
+    this.gLearnRate[child] = this.gLearnRate[parent];
+    this.policyIters[child] = (this.policyIters[parent] * 0.5) | 0;
+    this.birthsTotal++;
+    return child;
+  }
+
+  // True Sexual Fertilization & Genetic Crossover between two non-kin gametes!
+  _fertilizeGametes(a, b) {
+    if (!this.alive[a] || !this.alive[b]) return false;
+    if (!this.isGamete[a] || !this.isGamete[b]) return false;
+
+    // Combine energies + hybrid vigor boost -> zygote immediately begins rich embryonic assembly!
+    this.energy[a] = Math.min(2.25, this.energy[a] + this.energy[b] + 0.36);
+    this.lastEnergy[a] = this.energy[a];
+    this.x[a] = 0.5 * (this.x[a] + this.x[b]);
+    this.y[a] = 0.5 * (this.y[a] + this.y[b]);
+    this.vx[a] = 0.5 * (this.vx[a] + this.vx[b]);
+    this.vy[a] = 0.5 * (this.vy[a] + this.vy[b]);
+    this.isGamete[a] = 0;
+    this.type[a] = T_STEM;
+    this.slot[a] = 0;
+    this.age[a] = 0;
+    this.maxAge[a] = 3000 + Math.random() * 1800;
+    this.lineage[a] = this.nextLineageId++; // Brand-new hybrid recombinant lineage!
+    const nextGen = Math.max(this.generation[a], this.generation[b]) + 1;
+    this.generation[a] = nextGen;
+    if (nextGen > this.maxGeneration) this.maxGeneration = nextGen;
+    this.flash[a] = 0.85;
+
+    // Per-slot chromosomal crossover across all 4 organ blueprints!
+    for (let s = 0; s < SLOTS; s++) {
+      if (Math.random() < 0.5) {
+        const dst = a * SLOTS + s;
+        const src = b * SLOTS + s;
+        this.gType[dst] = this.gType[src];
+        this.gAdhesion[dst] = this.gAdhesion[src];
+        this.gDiffProb[dst] = this.gDiffProb[src];
+      }
+    }
+    this.pAdhesion[a] = this.gAdhesion[a * SLOTS];
+    this.pDiffProb[a] = this.gDiffProb[a * SLOTS];
+
+    // Structural, reproductive & synaptic brain crossover!
+    if (Math.random() < 0.5) this.gValence[a] = this.gValence[b];
+    this.gBondLen[a] = 0.5 * (this.gBondLen[a] + this.gBondLen[b]);
+    this.gKinBias[a] = 0.5 * (this.gKinBias[a] + this.gKinBias[b]);
+    if (Math.random() < 0.5) this.gAsym[a] = this.gAsym[b];
+    if (Math.random() < 0.5) this.gBudSize[a] = this.gBudSize[b];
+    if (Math.random() < 0.5) this.gReproMode[a] = this.gReproMode[b];
+    this.gSense[a] = 0.5 * (this.gSense[a] + this.gSense[b]);
+    this.gHueShift[a] = 0.5 * (this.gHueShift[a] + this.gHueShift[b]);
+
+    // Cross over RL neural brain weights & inherit higher strategy maturity!
+    if (Math.random() < 0.5) this.gSynGain[a] = this.gSynGain[b];
+    if (Math.random() < 0.5) this.gSynMem[a] = this.gSynMem[b];
+    if (Math.random() < 0.5) this.gSynTurn[a] = this.gSynTurn[b];
+    if (Math.random() < 0.5) this.gSynBias[a] = this.gSynBias[b];
+    this.gLearnRate[a] = 0.5 * (this.gLearnRate[a] + this.gLearnRate[b]);
+    this.policyIters[a] = Math.max(this.policyIters[a], this.policyIters[b]);
+
+    // Cleanly absorb gamete b into zygote a (no residual nutrient leak)
+    this.alive[b] = 0;
+    this.bondCount[b] = 0;
+    this.isGamete[b] = 0;
+    this.aliveCount--;
+    this.freeStack[this.freeTop++] = b;
+    this.fertilizationsTotal++;
+    return true;
   }
 
   step(dt = 0.05) {
@@ -708,6 +893,7 @@ export class PixelLifeEngine {
     const rCore = R_CORE;
     const invMidRange = 1 / ((R_MAX - rCore) * 0.5);
     const midDist = (R_MAX + rCore) * 0.5;
+    const toFertilize = [];
 
     for (let gy = 0; gy < gh; gy++) {
       for (let gx = 0; gx < gw; gx++) {
@@ -781,8 +967,26 @@ export class PixelLifeEngine {
                       }
                     }
 
+                    // --- Sexual Gamete Chemotactic Attraction & Fertilization ---
+                    if (this.isGamete[i] && this.isGamete[j] && linI !== this.lineage[j]) {
+                      if (i < j && d2 < 16.0) {
+                        toFertilize.push(i, j);
+                      } else {
+                        // Local gamete pheromone pull
+                        const pull = (1 - d / R_MAX) * 42.0;
+                        this.fx[i] += ux * pull;
+                        this.fy[i] += uy * pull;
+                      }
+                      j = this.gridNext[j];
+                      continue;
+                    }
+
+                    // Eggs & gametes stay free-floating until hatched/fertilized (no premature bonding/predation)
+                    const iDormant = this.eggTimer[i] > 0 || this.isGamete[i] === 1;
+                    const jDormant = this.eggTimer[j] > 0 || this.isGamete[j] === 1;
+
                     // Adhesion / Cell-Wall Sealing / Organ Pairing
-                    if (i < j && d2 < rBond2) {
+                    if (i < j && d2 < rBond2 && !iDormant && !jDormant) {
                       if (this.bondCount[i] < this.gValence[i] && this.bondCount[j] < this.gValence[j]) {
                         const sameLin = linI === this.lineage[j];
                         const kinFactor = sameLin
@@ -804,15 +1008,15 @@ export class PixelLifeEngine {
                       }
                     }
 
-                    // Leech Bite-Latch (strict UID-bound to prevent cross-map phantom line on slot reuse!)
-                    if (isLeech && this.leechTarget[i] < 0 && d2 < rBite2 && linI !== this.lineage[j] && this.energy[j] > 0.28 && !this._areBonded(i, j)) {
+                    // Leech Bite-Latch (eggshells repel leeches!)
+                    if (isLeech && !jDormant && this.leechTarget[i] < 0 && d2 < rBite2 && linI !== this.lineage[j] && this.energy[j] > 0.28 && !this._areBonded(i, j)) {
                       this.leechTarget[i] = j;
                       this.leechTargetUid[i] = this.uid[j];
                       this.leechAge[i] = 0;
                     }
 
-                    // Switchable Fang (Cut / Clamp-Relink, strictly tactile or neural!)
-                    if (isFang && d2 < rBite2) {
+                    // Switchable Fang (eggshells have 90% resistance!)
+                    if (isFang && !jDormant && d2 < rBite2) {
                       if (this.fangMode[i] === 1) {
                         if (linI === this.lineage[j] && !this._areBonded(i, j)) {
                           if (this._addBond(i, j)) {
@@ -851,8 +1055,8 @@ export class PixelLifeEngine {
                       }
                     }
 
-                    // Soft Digest Contact
-                    if (isDigest && d2 < rBite2 && linI !== this.lineage[j] && !this._areBonded(i, j)) {
+                    // Soft Digest Contact (eggshells resist digestion!)
+                    if (isDigest && !jDormant && d2 < rBite2 && linI !== this.lineage[j] && !this._areBonded(i, j)) {
                       const def = tj === T_ARMOR ? 0.94 : Math.min(0.84, this.neighborShield[j] * 0.44);
                       const dmg = 1.45 * dt * (1 - def);
                       const eaten = Math.min(this.energy[j], dmg);
@@ -872,6 +1076,11 @@ export class PixelLifeEngine {
           i = this.gridNext[i];
         }
       }
+    }
+
+    // Execute queued sexual fertilizations (genetic crossover!)
+    for (let k = 0; k < toFertilize.length; k += 2) {
+      this._fertilizeGametes(toFertilize[k], toFertilize[k + 1]);
     }
 
     // 4. Bonded Springs, Umbilical Assembly, Pump Transport, Wall Buffering & Neural Conduction
@@ -1175,6 +1384,13 @@ export class PixelLifeEngine {
         }
       }
 
+      // --- Motile Gamete Flagellar Swimming (explores locally seeking a foreign gamete) ---
+      if (this.isGamete[i] === 1) {
+        this.expTurn[i] += (Math.random() - 0.5) * 0.24;
+        this.fx[i] += Math.cos(this.expTurn[i]) * 20.0;
+        this.fy[i] += Math.sin(this.expTurn[i]) * 20.0;
+      }
+
       this.fx[i] += env.fx * 3.0 + (Math.random() - 0.5) * 1.8;
       this.fy[i] += env.fy * 3.0 + (Math.random() - 0.5) * 1.8;
 
@@ -1205,6 +1421,26 @@ export class PixelLifeEngine {
       this.vy[i] = vy;
       this.x[i] = nx;
       this.y[i] = ny;
+
+      // --- Oviparous Egg Incubation & Haploid Gamete Swim ---
+      if (this.eggTimer[i] > 0) {
+        // Armored yolk egg: 94% toxin/venom shield, ultra-low metabolism; incubates faster in bright warm light!
+        const incRate = env.l > 0.42 && env.t < 0.35 ? 2 : 1;
+        this.eggTimer[i] = this.eggTimer[i] > incRate ? this.eggTimer[i] - incRate : 0;
+        this.energy[i] = Math.max(0.1, this.energy[i] - (0.008 + env.t * 0.025) * dt);
+        this.age[i] += 1;
+        continue;
+      }
+
+      if (this.isGamete[i] === 1) {
+        // Motile haploid gamete: swims gently seeking a partner; cannot divide asexually!
+        this.energy[i] -= (0.017 + env.t * 0.10) * dt;
+        this.age[i] += 1;
+        if (this.energy[i] <= 0 || this.age[i] > this.maxAge[i]) {
+          this._killCell(i);
+        }
+        continue;
+      }
 
       // --- Local Thermodynamics ---
       const shading = 1 / (1 + 0.34 * this.density[i]);
@@ -1271,9 +1507,19 @@ export class PixelLifeEngine {
       if (ti === T_STEM) {
         divThresh = this.umbilicalParent[i] >= 0 ? 1.24 : 1.12;
       } else if (ti === T_SPORE) {
+        const mode = this.gReproMode[i];
         const neuralBoost = this._inN[i] > 0 && this._inA[i] > 0.2 ? 0.14 : 0;
-        divThresh = 1.06 - neuralBoost;
-        canDivide = this.bondCount[i] < Math.min(MAX_BONDS, this.gValence[i]);
+        if (mode === REPRO_OVIPAROUS) {
+          divThresh = 1.08 - neuralBoost;
+          canDivide = true;
+        } else if (mode === REPRO_SPORE || mode === REPRO_SEXUAL) {
+          divThresh = 0.98 - neuralBoost;
+          canDivide = true;
+        } else {
+          // REPRO_VIVIPAROUS needs a spare bond slot for visible umbilical assembly
+          divThresh = 1.04 - neuralBoost;
+          canDivide = this.bondCount[i] < Math.min(MAX_BONDS, this.gValence[i]);
+        }
       } else if (ti === T_PUMP) {
         divThresh = 2.9;
       }
@@ -1366,8 +1612,11 @@ export class PixelLifeEngine {
     const gKinBias = new Float32Array(n);
     const gAsym = new Float32Array(n);
     const gBudSize = new Uint8Array(n);
+    const gReproMode = new Uint8Array(n);
     const gSense = new Float32Array(n);
     const gHueShift = new Float32Array(n);
+    const eggTimer = new Uint16Array(n);
+    const isGamete = new Uint8Array(n);
 
     const gSynGain = new Float32Array(n);
     const gSynMem = new Float32Array(n);
@@ -1408,8 +1657,11 @@ export class PixelLifeEngine {
       gKinBias[k] = this.gKinBias[oi];
       gAsym[k] = this.gAsym[oi];
       gBudSize[k] = this.gBudSize[oi];
+      gReproMode[k] = this.gReproMode[oi];
       gSense[k] = this.gSense[oi];
       gHueShift[k] = this.gHueShift[oi];
+      eggTimer[k] = this.eggTimer[oi];
+      isGamete[k] = this.isGamete[oi];
       gSynGain[k] = this.gSynGain[oi];
       gSynMem[k] = this.gSynMem[oi];
       gSynTurn[k] = this.gSynTurn[oi];
@@ -1434,7 +1686,7 @@ export class PixelLifeEngine {
     }
 
     return {
-      version: 7,
+      version: 8,
       worldW: this.worldW,
       worldH: this.worldH,
       config: { ...this.config },
@@ -1444,18 +1696,19 @@ export class PixelLifeEngine {
       maxGeneration: this.maxGeneration,
       birthsTotal: this.birthsTotal,
       deathsTotal: this.deathsTotal,
+      fertilizationsTotal: this.fertilizationsTotal,
       count: n,
       x, y, vx, vy, energy, age, maxAge, lineage, generation, slot, type,
       gType, gAdhesion, gDiffProb,
-      gValence, gBondLen, gKinBias, gAsym, gBudSize, gSense, gHueShift,
-      gSynGain, gSynMem, gSynTurn, gSynBias, gLearnRate, mem, pi, umb, lch,
+      gValence, gBondLen, gKinBias, gAsym, gBudSize, gReproMode, gSense, gHueShift,
+      gSynGain, gSynMem, gSynTurn, gSynBias, gLearnRate, mem, pi, umb, lch, eggTimer, isGamete,
       bonds: new Int32Array(bonds),
       fields: this.fields.exportState(),
     };
   }
 
   importState(snap) {
-    if (!snap || snap.version !== 7 || typeof snap.count !== 'number') return false;
+    if (!snap || snap.version !== 8 || typeof snap.count !== 'number') return false;
     const n = Math.min(MAX_CELLS, snap.count | 0);
 
     this.clear();
@@ -1468,6 +1721,7 @@ export class PixelLifeEngine {
     this.maxGeneration = snap.maxGeneration || 1;
     this.birthsTotal = snap.birthsTotal || 0;
     this.deathsTotal = snap.deathsTotal || 0;
+    this.fertilizationsTotal = snap.fertilizationsTotal || 0;
 
     if (snap.fields) {
       this.fields.importState(snap.fields);
@@ -1520,8 +1774,11 @@ export class PixelLifeEngine {
       this.gKinBias[i] = snap.gKinBias[k];
       this.gAsym[i] = snap.gAsym[k];
       this.gBudSize[i] = snap.gBudSize ? snap.gBudSize[k] : 2;
+      this.gReproMode[i] = snap.gReproMode ? (snap.gReproMode[k] % 4) : 0;
       this.gSense[i] = snap.gSense ? snap.gSense[k] : 0.5;
       this.gHueShift[i] = snap.gHueShift ? snap.gHueShift[k] : 0;
+      this.eggTimer[i] = snap.eggTimer ? snap.eggTimer[k] : 0;
+      this.isGamete[i] = snap.isGamete ? snap.isGamete[k] : 0;
       this.gSynGain[i] = snap.gSynGain ? snap.gSynGain[k] : 1.0;
       this.gSynMem[i] = snap.gSynMem ? snap.gSynMem[k] : 0.4;
       this.gSynTurn[i] = snap.gSynTurn ? snap.gSynTurn[k] : 0;

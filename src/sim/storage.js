@@ -1,11 +1,11 @@
 // Persistent Browser Memory, Multi-Slot Saves & Compressed URL Share Codec for Primordia (v4 9-Atomic Engine)
 
-const DB_NAME = 'primordia_memory_v6';
+const DB_NAME = 'primordia_memory_v8';
 const STORE_AUTOSAVE = 'autosave';
 const STORE_SLOTS = 'slots';
 const AUTOSAVE_KEY = 'current';
-const META_KEY = 'primordia_meta_v6';
-const FALLBACK_KEY = 'primordia_fallback_v6';
+const META_KEY = 'primordia_meta_v8';
+const FALLBACK_KEY = 'primordia_fallback_v8';
 
 function openDB() {
   return new Promise((resolve, reject) => {
@@ -55,7 +55,7 @@ export function compactPayload(payload) {
     if (!isAllZero(e.fields.userToxin)) fObj.ut = Q10(e.fields.userToxin);
   }
   return {
-    v: 7,
+    v: 8,
     t: payload.savedAt || Date.now(),
     ui: payload.ui || null,
     cam: payload.camera
@@ -84,6 +84,7 @@ export function compactPayload(payload) {
       mg: e.maxGeneration,
       bt: e.birthsTotal,
       dt: e.deathsTotal,
+      ft: e.fertilizationsTotal || 0,
       n: e.count,
       x: Q10(e.x),
       y: Q10(e.y),
@@ -104,8 +105,11 @@ export function compactPayload(payload) {
       gk: Q100(e.gKinBias),
       gy: Q100(e.gAsym),
       gu: Array.from(e.gBudSize),
+      rm: e.gReproMode ? Array.from(e.gReproMode) : null,
       ge: Q100(e.gSense),
       gh: Q10(e.gHueShift),
+      eg: e.eggTimer ? Array.from(e.eggTimer) : null,
+      gm: e.isGamete ? Array.from(e.isGamete) : null,
       sg: Q100(e.gSynGain),
       sm: Q100(e.gSynMem),
       st: Q100(e.gSynTurn),
@@ -122,7 +126,7 @@ export function compactPayload(payload) {
 }
 
 export function expandPayload(c) {
-  if (!c || c.v !== 7 || !c.e) return null;
+  if (!c || c.v !== 8 || !c.e) return null;
   const e = c.e;
   const fSize = e.f ? e.f.gw * e.f.gh : 0;
   const fields = e.f
@@ -140,7 +144,7 @@ export function expandPayload(c) {
     : null;
 
   return {
-    schema: 'primordia-v7',
+    schema: 'primordia-v8',
     savedAt: c.t || Date.now(),
     ui: c.ui || null,
     camera: c.cam
@@ -155,7 +159,7 @@ export function expandPayload(c) {
         }
       : null,
     engine: {
-      version: 7,
+      version: 8,
       worldW: e.w,
       worldH: e.h,
       config: e.cfg,
@@ -165,6 +169,7 @@ export function expandPayload(c) {
       maxGeneration: e.mg || 1,
       birthsTotal: e.bt || 0,
       deathsTotal: e.dt || 0,
+      fertilizationsTotal: e.ft || 0,
       count: e.n,
       x: UQ10(e.x),
       y: UQ10(e.y),
@@ -185,8 +190,11 @@ export function expandPayload(c) {
       gKinBias: UQ100(e.gk),
       gAsym: UQ100(e.gy),
       gBudSize: Uint8Array.from(e.gu),
+      gReproMode: e.rm ? Uint8Array.from(e.rm) : new Uint8Array(e.n),
       gSense: UQ100(e.ge),
       gHueShift: UQ10(e.gh),
+      eggTimer: e.eg ? Uint16Array.from(e.eg) : new Uint16Array(e.n),
+      isGamete: e.gm ? Uint8Array.from(e.gm) : new Uint8Array(e.n),
       gSynGain: UQ100(e.sg),
       gSynMem: UQ100(e.sm),
       gSynTurn: UQ100(e.st),
@@ -242,9 +250,9 @@ export async function encodeShareCode(payload) {
   const raw = new TextEncoder().encode(JSON.stringify(compact));
   if (typeof CompressionStream !== 'undefined') {
     const gz = await gzipBytes(raw);
-    return 'gz7.' + bytesToBase64Url(gz);
+    return 'gz8.' + bytesToBase64Url(gz);
   }
-  return 'raw7.' + bytesToBase64Url(raw);
+  return 'raw8.' + bytesToBase64Url(raw);
 }
 
 export async function decodeShareCode(input) {
@@ -255,12 +263,12 @@ export async function decodeShareCode(input) {
     code = code.slice(hashIdx + 5).split('&')[0];
   }
   try {
-    if (code.startsWith('gz7.')) {
+    if (code.startsWith('gz8.')) {
       const gz = base64UrlToBytes(code.slice(4));
       const raw = await gunzipBytes(gz);
       return expandPayload(JSON.parse(new TextDecoder().decode(raw)));
     }
-    if (code.startsWith('raw7.')) {
+    if (code.startsWith('raw8.')) {
       const raw = base64UrlToBytes(code.slice(5));
       return expandPayload(JSON.parse(new TextDecoder().decode(raw)));
     }
@@ -344,7 +352,7 @@ export class MemoryStore {
           req.onsuccess = () => resolve(req.result || null);
           req.onerror = () => reject(req.error);
         });
-        if (rec && rec.engine?.version === 7) {
+        if (rec && rec.engine?.version === 8) {
           this.lastSavedAt = rec.savedAt || 0;
           return rec;
         }

@@ -16,7 +16,7 @@ import {
   T_SPORE,
   T_STEM,
   T_VENOM,
-} from './engine.js';
+} from './engine.js?v=8';
 
 export class EcosystemAnalyzer {
   constructor(historyLimit = 72) {
@@ -43,6 +43,10 @@ export class EcosystemAnalyzer {
       maxGen: 1,
       typeCounts: new Array(NUM_TYPES).fill(0),
       typeMix: new Array(NUM_TYPES).fill(0),
+      reproMix: [0.25, 0.25, 0.25, 0.25], // Viviparous / Oviparous / Spore / Sexual
+      eggCount: 0,
+      gameteCount: 0,
+      fertilizations: 0,
       topAssemblies: [],
     };
   }
@@ -81,6 +85,9 @@ export class EcosystemAnalyzer {
     let aliveCount = 0;
     let totalEnergy = 0;
     const typeCounts = new Array(NUM_TYPES).fill(0);
+    const reproCounts = [0, 0, 0, 0];
+    let eggCount = 0;
+    let gameteCount = 0;
     let assemblyCount = 0;
     let symbioticCount = 0;
     let brainCount = 0;
@@ -94,6 +101,9 @@ export class EcosystemAnalyzer {
       aliveCount++;
       totalEnergy += engine.energy[i];
       typeCounts[engine.type[i]]++;
+      reproCounts[engine.gReproMode[i] & 3]++;
+      if (engine.eggTimer[i] > 0) eggCount++;
+      if (engine.isGamete[i] === 1) gameteCount++;
 
       if (visited[i]) continue;
 
@@ -194,6 +204,10 @@ export class EcosystemAnalyzer {
       maxGen: engine.maxGeneration,
       typeCounts,
       typeMix,
+      reproMix: reproCounts.map((c) => c * invAlive),
+      eggCount,
+      gameteCount,
+      fertilizations: engine.fertilizationsTotal || 0,
       topAssemblies: topAssemblies.slice(0, 22),
     };
 
@@ -273,6 +287,9 @@ export class EcosystemAnalyzer {
       hasBrain,
       hasStem,
       hasSpore,
+      reproMode: engine.gReproMode[cellIdx] & 3,
+      isEgg: engine.eggTimer[cellIdx] > 0,
+      isGamete: engine.isGamete[cellIdx] === 1,
       assemblingEmbryos,
       maxGen,
       maxAge,

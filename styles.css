@@ -707,6 +707,42 @@ body.theme-light .menu-overlay {
   gap: 4px 6px;
 }
 
+.repro-bar {
+  height: 6px;
+  margin-bottom: 6px;
+}
+
+.repro-legend-4 {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+}
+
+.repro-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  font-size: 10px;
+  color: var(--ink-2);
+  padding: 4px 3px;
+  border-radius: 7px;
+  background: var(--surface-2);
+}
+
+.repro-chip-top {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.repro-chip strong {
+  font-weight: 600;
+  color: var(--ink-1);
+  font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
+}
+
 .atom-chip {
   display: flex;
   align-items: center;
@@ -1065,6 +1101,9 @@ input[type="range"]::-moz-range-thumb {
 .micro-tag.armor { color: #818CF8; }
 .micro-tag.jaw { color: #FF5E57; }
 .micro-tag.embryo { color: #FF375F; }
+.micro-tag.egg { color: #FBBF24; }
+.micro-tag.spore { color: #34D399; }
+.micro-tag.sexual { color: #C4B5FD; }
 .micro-tag.chimera { color: #5AC8FA; }
 .org-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
 .org-title { font-size: 14px; font-weight: 600; letter-spacing: -0.015em; }

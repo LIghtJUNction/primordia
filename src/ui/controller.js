@@ -2,12 +2,12 @@
 // Orchestrates Main Menu, Multi-Slot Saves, URL Sharing, Preset Worlds,
 // Seamless Climate Switching (preserving evolved life!), Zoom/Pinch Camera, & Physics Loop.
 
-import { PixelLifeEngine } from '../sim/engine.js';
-import { EcosystemAnalyzer } from '../sim/analytics.js';
-import { ATOM_TYPES, DEFAULT_MATRIX, PRESETS, cloneMatrix, randomizeMatrix } from '../sim/presets.js';
-import { PRESET_SAVES } from '../sim/preset_saves.js';
-import { MemoryStore, decodeShareCode, encodeShareCode } from '../sim/storage.js';
-import { PixelRenderer } from '../render/renderer.js';
+import { PixelLifeEngine } from '../sim/engine.js?v=8';
+import { EcosystemAnalyzer } from '../sim/analytics.js?v=8';
+import { ATOM_TYPES, DEFAULT_MATRIX, PRESETS, REPRO_MODES, cloneMatrix, randomizeMatrix } from '../sim/presets.js?v=8';
+import { PRESET_SAVES } from '../sim/preset_saves.js?v=8';
+import { MemoryStore, decodeShareCode, encodeShareCode } from '../sim/storage.js?v=8';
+import { PixelRenderer } from '../render/renderer.js?v=8';
 
 const canvas = document.getElementById('world-canvas');
 const engine = new PixelLifeEngine({ presetId: 'vents' });
@@ -67,6 +67,9 @@ const el = {
   sparkMulti: document.getElementById('spark-multi'),
 
   insGen: document.getElementById('ins-gen'),
+  insFert: document.getElementById('ins-fert'),
+  insReproBar: document.getElementById('ins-repro-bar'),
+  insReproLegend: document.getElementById('ins-repro-legend'),
   insBrains: document.getElementById('ins-brains'),
   insSymbio: document.getElementById('ins-symbio'),
   insBonds: document.getElementById('ins-bonds'),
@@ -160,7 +163,7 @@ function getCurrentSummary() {
 
 function buildSavePayload() {
   return {
-    schema: 'primordia-v2',
+    schema: 'primordia-v8',
     engine: engine.exportState(),
     history: analyzer.exportHistory(),
     camera: renderer.exportCamera(),
@@ -1139,10 +1142,10 @@ function updateTelemetryUI(stats) {
   el.insSymbio.textContent = stats.symbioticCount;
   el.insBonds.textContent = engine.bondTotal;
 
-  // Render 9-atomic stacked bar & 3x3 legend cleanly
+  // Render 12-atomic stacked bar & legend cleanly
   if (el.insRoleBar.childElementCount !== ATOM_TYPES.length) {
     el.insRoleBar.innerHTML = ATOM_TYPES.map(
-      (a) => `<span class="role-seg" style="background:${a.color};width:11%"></span>`
+      (a) => `<span class="role-seg" style="background:${a.color};width:8%"></span>`
     ).join('');
     el.insAtomLegend.innerHTML = ATOM_TYPES.map(
       (a) => `<div class="atom-chip" title="${a.desc}"><i class="dot" style="background:${a.color}"></i><span>${a.name}</span><strong>0%</strong></div>`
@@ -1154,6 +1157,25 @@ function updateTelemetryUI(stats) {
     const pct = Math.round((stats.typeMix[t] || 0) * 100);
     if (segs[t]) segs[t].style.width = `${pct}%`;
     if (chips[t]) chips[t].querySelector('strong').textContent = `${pct}%`;
+  }
+
+  // Render 4 evolvable reproduction strategies (胎生 / 卵生 / 孢子 / 有性)
+  el.insFert.textContent = `${stats.fertilizations || 0} 次受精`;
+  el.insFert.title = `当前休眠卵囊 ${stats.eggCount || 0} 枚 · 游动配子 ${stats.gameteCount || 0} 枚`;
+  if (el.insReproBar.childElementCount !== REPRO_MODES.length) {
+    el.insReproBar.innerHTML = REPRO_MODES.map(
+      (r) => `<span class="role-seg" style="background:${r.color};width:25%"></span>`
+    ).join('');
+    el.insReproLegend.innerHTML = REPRO_MODES.map(
+      (r) => `<div class="repro-chip" title="${r.desc}"><div class="repro-chip-top"><i class="dot" style="background:${r.color}"></i><span>${r.name}</span></div><strong>25%</strong></div>`
+    ).join('');
+  }
+  const rSegs = el.insReproBar.children;
+  const rChips = el.insReproLegend.children;
+  for (let m = 0; m < REPRO_MODES.length; m++) {
+    const pct = Math.round((stats.reproMix?.[m] || 0) * 100);
+    if (rSegs[m]) rSegs[m].style.width = `${pct}%`;
+    if (rChips[m]) rChips[m].querySelector('strong').textContent = `${pct}%`;
   }
 }
 
@@ -1168,18 +1190,28 @@ function updateOrganismInspector(info) {
   el.orgDetail.classList.remove('hidden');
 
   const isMulti = info.size >= 2;
-  el.orgTitle.textContent = info.hasBrain
-    ? '智慧神经多细胞体'
-    : info.size >= 8
-      ? '高级多细胞生命体'
-      : info.size >= 3
-        ? '涌现多细胞体'
-        : isMulti
-          ? '共生双细胞'
-          : '独立原子细胞';
+  el.orgTitle.textContent = info.isEgg
+    ? '休眠带壳卵囊'
+    : info.isGamete
+      ? '游动有性配子'
+      : info.hasBrain
+        ? '智慧神经多细胞体'
+        : info.size >= 8
+          ? '高级多细胞生命体'
+          : info.size >= 3
+            ? '涌现多细胞体'
+            : isMulti
+              ? '共生双细胞'
+              : '独立原子细胞';
   el.orgSub.textContent = `谱系 #${info.lineageId} · ${info.size} 像素细胞`;
 
   let badges = '';
+  const rm = REPRO_MODES[info.reproMode ?? 0] || REPRO_MODES[0];
+  const rmClass = rm.id === 'oviparous' ? 'egg' : rm.id === 'spore' ? 'spore' : rm.id === 'sexual' ? 'sexual' : 'embryo';
+  if (info.isEgg) badges += `<span class="micro-tag egg">孵化中卵囊</span>`;
+  else if (info.isGamete) badges += `<span class="micro-tag sexual">游动配子</span>`;
+  else badges += `<span class="micro-tag ${rmClass}">${rm.name}系</span>`;
+
   if (info.hasBrain) badges += `<span class="micro-tag brain">策略迭代大脑</span>`;
   if (info.hasMembrane) badges += `<span class="micro-tag armor">微环境细胞壁</span>`;
   if (info.hasVenom) badges += `<span class="micro-tag symbio">毒腺捕杀</span>`;

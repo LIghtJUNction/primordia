@@ -107,11 +107,18 @@ export const ATOM_TYPES = [
     id: 'spore',
     idx: 11,
     name: '生殖',
-    en: 'Spore',
+    en: 'Repro',
     color: '#FF85D0',
     hue: 322,
-    desc: '育儿囊：通过可见脐带培育干细胞胚胎，待组装分化成形后断键释放',
+    desc: '可演化繁殖器官：随基因演化出胎生脐带、带壳卵生、孢子播撒或有性配子融合',
   },
+];
+
+export const REPRO_MODES = [
+  { id: 'viviparous', idx: 0, name: '胎生', en: 'Viviparous', color: '#FF85D0', desc: '通过脐带在母体旁逐细胞组装出多细胞幼体后释放' },
+  { id: 'oviparous',  idx: 1, name: '卵生', en: 'Oviparous',  color: '#FBBF24', desc: '产下高能带壳休眠卵，抵御恶劣环境并在适宜时破壳发育' },
+  { id: 'spore',      idx: 2, name: '孢子', en: 'Spore',      color: '#34D399', desc: '一次裂解播撒多颗轻盈微孢子，顺流体远距离殖民新领地' },
+  { id: 'sexual',     idx: 3, name: '有性', en: 'Sexual',     color: '#A78BFA', desc: '释放游动配子，与异族配子融合受精并发生基因交叉重组' },
 ];
 
 export const ROLES = ATOM_TYPES;
