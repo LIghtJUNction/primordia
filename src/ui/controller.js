@@ -23,7 +23,8 @@ let running = true;
 let speedMult = 1;
 let activeTool = 'inspect';
 let selectedCell = -1;
-let lastSelectedCluster = [];
+let selectedCellUid = 0;
+let lastSelectedCluster = []; // Array of { idx, uid } to prevent freeStack slot-reuse ghosting!
 let followSelected = false;
 let cloneArmed = false;
 let frameCount = 0;
@@ -188,6 +189,7 @@ function applySavedPayload(payload) {
   buildClimateMenu();
   renderChemMatrix();
   selectedCell = -1;
+  selectedCellUid = 0;
   lastSelectedCluster = [];
   followSelected = false;
   updateOrganismInspector(null);
@@ -475,6 +477,7 @@ function startNewWorld(presetId) {
   engine.loadPreset(presetId);
   analyzer.reset();
   selectedCell = -1;
+  selectedCellUid = 0;
   lastSelectedCluster = [];
   followSelected = false;
   cloneArmed = false;
@@ -854,13 +857,22 @@ el.toolGroup.addEventListener('click', (e) => {
 });
 
 // Organism Selection
+function selectCellByIndex(idx) {
+  selectedCell = idx;
+  selectedCellUid = idx >= 0 && engine.alive[idx] ? engine.uid[idx] : 0;
+}
+
+function captureClusterUids(cells) {
+  return cells.map((ci) => ({ idx: ci, uid: engine.uid[ci] }));
+}
+
 function selectLargestOrganism() {
   const latest = analyzer.analyze(engine);
   if (latest.largestBodyCells && latest.largestBodyCells.length > 0) {
-    selectedCell = latest.largestBodyCells[0];
+    selectCellByIndex(latest.largestBodyCells[0]);
     const info = analyzer.inspectAssembly(engine, selectedCell);
     if (info) {
-      lastSelectedCluster = info.cells;
+      lastSelectedCluster = captureClusterUids(info.cells);
       renderer.focusWorld(info.cx, info.cy, Math.max(renderer.targetZoom, 2.3));
       openInspector('org');
       updateOrganismInspector(info);
@@ -889,6 +901,7 @@ el.btnCloneOrg.addEventListener('click', () => {
 
 el.btnClearOrg.addEventListener('click', () => {
   selectedCell = -1;
+  selectedCellUid = 0;
   lastSelectedCluster = [];
   followSelected = false;
   cloneArmed = false;
@@ -1019,13 +1032,13 @@ function handlePointerEnd(e) {
     const w = renderer.screenToWorld(e.clientX, e.clientY);
     const hit = engine.findNearestCell(w.x, w.y, 14 / renderer.zoom + 3);
     if (hit >= 0) {
-      selectedCell = hit;
+      selectCellByIndex(hit);
       const info = analyzer.inspectAssembly(engine, selectedCell);
-      if (info) lastSelectedCluster = info.cells;
+      if (info) lastSelectedCluster = captureClusterUids(info.cells);
       openInspector('org');
       updateOrganismInspector(info);
     } else {
-      selectedCell = -1;
+      selectCellByIndex(-1);
       lastSelectedCluster = [];
       followSelected = false;
       el.btnFollowOrg.classList.remove('active');
@@ -1261,12 +1274,15 @@ function loop() {
 
   let selectedInfo = null;
   if (!inMenu && selectedCell >= 0) {
-    if (!engine.alive[selectedCell]) {
-      const survivor = lastSelectedCluster.find((ci) => engine.alive[ci]);
-      if (survivor !== undefined) {
-        selectedCell = survivor;
+    const stillSameCell = engine.alive[selectedCell] && engine.uid[selectedCell] === selectedCellUid;
+    if (!stillSameCell) {
+      const survivor = lastSelectedCluster.find((m) => engine.alive[m.idx] && engine.uid[m.idx] === m.uid);
+      if (survivor) {
+        selectedCell = survivor.idx;
+        selectedCellUid = survivor.uid;
       } else {
         selectedCell = -1;
+        selectedCellUid = 0;
         lastSelectedCluster = [];
         followSelected = false;
         el.btnFollowOrg.classList.remove('active');
@@ -1277,7 +1293,7 @@ function loop() {
     if (selectedCell >= 0) {
       selectedInfo = analyzer.inspectAssembly(engine, selectedCell);
       if (selectedInfo) {
-        lastSelectedCluster = selectedInfo.cells;
+        lastSelectedCluster = captureClusterUids(selectedInfo.cells);
         if (followSelected) renderer.focusWorld(selectedInfo.cx, selectedInfo.cy, null);
       }
     }

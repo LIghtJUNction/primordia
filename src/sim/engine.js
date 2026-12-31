@@ -43,6 +43,7 @@ export class PixelLifeEngine {
     this.gridNext = new Int32Array(MAX_CELLS);
 
     this.alive = new Uint8Array(MAX_CELLS);
+    this.uid = new Int32Array(MAX_CELLS); // Unique monotonic ID per cell lifetime (prevents slot-reuse ghosting!)
     this.x = new Float32Array(MAX_CELLS);
     this.y = new Float32Array(MAX_CELLS);
     this.prevX = new Float32Array(MAX_CELLS);
@@ -126,6 +127,7 @@ export class PixelLifeEngine {
     this.bondTotal = 0;
     this.tick = 0;
     this.nextLineageId = 1;
+    this.nextCellUid = 1;
     this.maxGeneration = 1;
     this.birthsTotal = 0;
     this.deathsTotal = 0;
@@ -160,6 +162,7 @@ export class PixelLifeEngine {
 
   clear() {
     this.alive.fill(0);
+    this.uid.fill(0);
     this.bondPeer.fill(-1);
     this.bondCount.fill(0);
     this.umbilicalParent.fill(-1);
@@ -182,6 +185,7 @@ export class PixelLifeEngine {
     this.bondTotal = 0;
     this.tick = 0;
     this.nextLineageId = 1;
+    this.nextCellUid = 1;
     this.maxGeneration = 1;
     this.birthsTotal = 0;
     this.deathsTotal = 0;
@@ -366,6 +370,7 @@ export class PixelLifeEngine {
     if (this.freeTop <= 0) return -1;
     const i = this.freeStack[--this.freeTop];
     this.alive[i] = 1;
+    this.uid[i] = this.nextCellUid++;
     this.bondCount[i] = 0;
     this.umbilicalParent[i] = -1;
     this.leechTarget[i] = -1;
