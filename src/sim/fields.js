@@ -1,9 +1,9 @@
-// Continuous 2D toroidal environmental fields:
-// Light (solar energy), Nutrient (recycled organic matter), Toxin (environmental stress),
-// and subtle fluid velocity currents.
+// Continuous 2D Bounded Environmental Fields (Non-Repeating Real Habitat)
+// Light (solar energy), Nutrient (organic matter), Toxin (environmental stress),
+// and fluid velocity currents with zero-flux reflective boundary conditions.
 
 export class EnvironmentFields {
-  constructor(worldW, worldH, gw = 90, gh = 56) {
+  constructor(worldW, worldH, gw = 96, gh = 66) {
     this.worldW = worldW;
     this.worldH = worldH;
     this.gw = gw;
@@ -18,11 +18,9 @@ export class EnvironmentFields {
     this.flowX = new Float32Array(this.size);
     this.flowY = new Float32Array(this.size);
 
-    // User-painted persistent modifiers (decay slowly back to natural baseline)
     this.userLight = new Float32Array(this.size);
     this.userToxin = new Float32Array(this.size);
 
-    // Scratch buffers for diffusion
     this._tmpA = new Float32Array(this.size);
     this._tmpB = new Float32Array(this.size);
 
@@ -39,20 +37,18 @@ export class EnvironmentFields {
     this.flowX.fill(0);
     this.flowY.fill(0);
 
-    // Seed initial gentle organic nutrients
     for (let y = 0; y < this.gh; y++) {
       for (let x = 0; x < this.gw; x++) {
         const idx = y * this.gw + x;
         const nx = (x / this.gw) * Math.PI * 2;
         const ny = (y / this.gh) * Math.PI * 2;
-        const n = 0.25 + 0.18 * Math.sin(nx * 2 + 0.7) * Math.cos(ny * 2 - 0.4);
-        this.nutrient[idx] = pattern === 'cambrian' ? n * 1.65 : n;
+        const n = 0.25 + 0.18 * Math.sin(nx * 1.7 + 0.7) * Math.cos(ny * 1.5 - 0.4);
+        this.nutrient[idx] = pattern === 'cambrian' ? n * 1.75 : n;
       }
     }
     this.step(0.016, { solarFlux: 1.0, solarDrift: 0.4, stressLevel: 0.4 });
   }
 
-  // Smoothly switch external climate regime without wiping existing organic nutrients
   setPattern(pattern = 'vents') {
     this.pattern = pattern;
   }
@@ -65,7 +61,6 @@ export class EnvironmentFields {
     this.time += dt * (0.22 + drift * 0.95);
     const t = this.time;
 
-    // 1. Update natural Light & Toxin targets + decay user paint & flows
     const userDecay = Math.exp(-dt * 0.045);
     const flowDecay = Math.exp(-dt * 1.4);
 
@@ -80,38 +75,33 @@ export class EnvironmentFields {
         let targetT = 0.1;
 
         if (this.pattern === 'tides') {
-          // Sweeping diagonal sunlight bands with moving dark troughs
-          const wave1 = Math.sin(fx * 1.0 - t * 0.85 + Math.sin(fy + t * 0.2) * 0.55);
-          const wave2 = Math.cos(fy * 1.0 + t * 0.35) * 0.25;
-          targetL = Math.max(0.04, (wave1 * 0.52 + 0.48 + wave2));
-          // Toxin lingers in the dark trough opposite the light band
-          const dark = Math.max(0, -wave1 - 0.15);
+          const wave1 = Math.sin(fx * 1.15 - t * 0.85 + Math.sin(fy + t * 0.22) * 0.55);
+          const wave2 = Math.cos(fy * 1.1 + t * 0.35) * 0.25;
+          targetL = Math.max(0.04, wave1 * 0.52 + 0.48 + wave2);
+          const dark = Math.max(0, -wave1 - 0.14);
           targetT = dark * 0.85 + 0.05;
         } else if (this.pattern === 'radiation') {
-          // Bright oases surrounded by wandering high-stress fronts
           const oasis =
-            0.5 +
-            0.35 * Math.sin(fx * 2.0 + t * 0.32) * Math.cos(fy * 2.0 - t * 0.27) +
+            0.50 +
+            0.35 * Math.sin(fx * 1.8 + t * 0.32) * Math.cos(fy * 1.7 - t * 0.27) +
             0.22 * Math.cos(fx - fy + t * 0.45);
           targetL = Math.max(0.08, oasis);
           const hazard =
-            0.42 +
-            0.42 * Math.sin(fx * 2.0 - t * 0.52 + 1.8) * Math.sin(fy * 2.0 + t * 0.41) +
-            0.25 * Math.sin(fx + fy * 2.0 - t * 0.65);
+            0.44 +
+            0.42 * Math.sin(fx * 1.9 - t * 0.52 + 1.8) * Math.sin(fy * 1.8 + t * 0.41) +
+            0.24 * Math.sin(fx + fy * 1.7 - t * 0.65);
           targetT = Math.max(0, hazard);
         } else if (this.pattern === 'cambrian') {
-          // Patchy dimmer light, moderate roving hazard pockets
-          const l1 = 0.42 + 0.35 * Math.sin(fx * 2.0 - t * 0.5) * Math.cos(fy * 1.0 + t * 0.3);
-          const l2 = 0.18 * Math.sin(fx * 3.0 + fy * 2.0 + t * 0.7);
+          const l1 = 0.44 + 0.35 * Math.sin(fx * 1.8 - t * 0.5) * Math.cos(fy * 1.2 + t * 0.3);
+          const l2 = 0.18 * Math.sin(fx * 2.7 + fy * 1.9 + t * 0.7);
           targetL = Math.max(0.05, l1 + l2);
-          const h1 = Math.sin(fx * 2.0 + t * 0.48) * Math.cos(fy * 2.0 + t * 0.36);
+          const h1 = Math.sin(fx * 1.9 + t * 0.48) * Math.cos(fy * 1.7 + t * 0.36);
           targetT = Math.max(0, h1 * 0.65 + 0.12);
         } else {
-          // 'vents': Warm organic moving pools + gentle hazard pockets
-          const p1 = Math.sin(fx * 1.0 + t * 0.35) * Math.cos(fy * 1.0 - t * 0.25);
-          const p2 = Math.sin(fx * 2.0 - fy + t * 0.28) * 0.35;
+          const p1 = Math.sin(fx * 1.1 + t * 0.35) * Math.cos(fy * 1.0 - t * 0.25);
+          const p2 = Math.sin(fx * 1.8 - fy + t * 0.28) * 0.34;
           targetL = Math.max(0.08, 0.56 + 0.36 * p1 + p2 * 0.4);
-          const h = Math.cos(fx * 2.0 + t * 0.31 + 1.2) * Math.sin(fy * 2.0 - t * 0.22);
+          const h = Math.cos(fx * 1.8 + t * 0.31 + 1.2) * Math.sin(fy * 1.7 - t * 0.22);
           targetT = Math.max(0, h * 0.62 - 0.05);
         }
 
@@ -128,34 +118,34 @@ export class EnvironmentFields {
       }
     }
 
-    // 2. Diffuse nutrients & gentle decay (conservation-friendly slow dissipation)
+    // Clamped zero-flux diffusion for nutrients
     const tmp = this._tmpA;
     const diffN = Math.min(0.22, dt * 0.9);
-    const decayN = Math.exp(-dt * 0.032);
+    const decayN = Math.exp(-dt * 0.030);
     for (let y = 0; y < gh; y++) {
-      const ym = ((y - 1 + gh) % gh) * gw;
+      const ym = (y > 0 ? y - 1 : 0) * gw;
       const y0 = y * gw;
-      const yp = ((y + 1) % gh) * gw;
+      const yp = (y < gh - 1 ? y + 1 : gh - 1) * gw;
       for (let x = 0; x < gw; x++) {
-        const xm = (x - 1 + gw) % gw;
-        const xp = (x + 1) % gw;
+        const xm = x > 0 ? x - 1 : 0;
+        const xp = x < gw - 1 ? x + 1 : gw - 1;
         const c = nutrient[y0 + x];
         const avg = 0.25 * (nutrient[y0 + xm] + nutrient[y0 + xp] + nutrient[ym + x] + nutrient[yp + x]);
-        tmp[y0 + x] = Math.min(2.2, (c + (avg - c) * diffN) * decayN);
+        tmp[y0 + x] = Math.min(2.6, (c + (avg - c) * diffN) * decayN);
       }
     }
     nutrient.set(tmp);
 
-    // 3. Mild diffusion of user-painted toxins for organic spread
+    // Clamped diffusion for user-painted toxins
     const tmpT = this._tmpB;
     const diffT = Math.min(0.18, dt * 0.7);
     for (let y = 0; y < gh; y++) {
-      const ym = ((y - 1 + gh) % gh) * gw;
+      const ym = (y > 0 ? y - 1 : 0) * gw;
       const y0 = y * gw;
-      const yp = ((y + 1) % gh) * gw;
+      const yp = (y < gh - 1 ? y + 1 : gh - 1) * gw;
       for (let x = 0; x < gw; x++) {
-        const xm = (x - 1 + gw) % gw;
-        const xp = (x + 1) % gw;
+        const xm = x > 0 ? x - 1 : 0;
+        const xp = x < gw - 1 ? x + 1 : gw - 1;
         const c = userToxin[y0 + x];
         const avg = 0.25 * (userToxin[y0 + xm] + userToxin[y0 + xp] + userToxin[ym + x] + userToxin[yp + x]);
         tmpT[y0 + x] = c + (avg - c) * diffT;
@@ -164,26 +154,26 @@ export class EnvironmentFields {
     userToxin.set(tmpT);
   }
 
-  // Fast index lookup with wrap
   _gridIndex(wx, wy) {
-    const gx = Math.floor((wx / this.worldW) * this.gw);
-    const gy = Math.floor((wy / this.worldH) * this.gh);
-    const x = ((gx % this.gw) + this.gw) % this.gw;
-    const y = ((gy % this.gh) + this.gh) % this.gh;
-    return y * this.gw + x;
+    let gx = Math.floor((wx / this.worldW) * this.gw);
+    let gy = Math.floor((wy / this.worldH) * this.gh);
+    if (gx < 0) gx = 0;
+    else if (gx >= this.gw) gx = this.gw - 1;
+    if (gy < 0) gy = 0;
+    else if (gy >= this.gh) gy = this.gh - 1;
+    return gy * this.gw + gx;
   }
 
-  // Bilinear sample + central-difference gradient packed into an out object (zero alloc)
   sampleAndGrad(wx, wy, out) {
     const { gw, gh, light, nutrient, toxin, flowX, flowY } = this;
-    const u = ((wx / this.worldW) * gw % gw + gw) % gw;
-    const v = ((wy / this.worldH) * gh % gh + gh) % gh;
+    const u = Math.max(0, Math.min(gw - 1.001, (wx / this.worldW) * gw));
+    const v = Math.max(0, Math.min(gh - 1.001, (wy / this.worldH) * gh));
     const x0 = u | 0;
     const y0 = v | 0;
-    const x1 = (x0 + 1) % gw;
-    const y1 = (y0 + 1) % gh;
-    const xm = (x0 - 1 + gw) % gw;
-    const ym = (y0 - 1 + gh) % gh;
+    const x1 = x0 + 1 < gw ? x0 + 1 : x0;
+    const y1 = y0 + 1 < gh ? y0 + 1 : y0;
+    const xm = x0 > 0 ? x0 - 1 : 0;
+    const ym = y0 > 0 ? y0 - 1 : 0;
 
     const fx = u - x0;
     const fy = v - y0;
@@ -207,7 +197,6 @@ export class EnvironmentFields {
     out.fx = flowX[i00] * w00 + flowX[i10] * w10 + flowX[i01] * w01 + flowX[i11] * w11;
     out.fy = flowY[i00] * w00 + flowY[i10] * w10 + flowY[i01] * w01 + flowY[i11] * w11;
 
-    // Central difference gradients at (x0, y0)
     out.glx = (light[i10] - light[r0 + xm]) * 0.5;
     out.gly = (light[i01] - light[rm + x0]) * 0.5;
     out.gnx = (nutrient[i10] - nutrient[r0 + xm]) * 0.5;
@@ -219,7 +208,7 @@ export class EnvironmentFields {
 
   addNutrient(wx, wy, amount) {
     const idx = this._gridIndex(wx, wy);
-    this.nutrient[idx] = Math.min(2.4, this.nutrient[idx] + amount);
+    this.nutrient[idx] = Math.min(2.6, this.nutrient[idx] + amount);
   }
 
   consumeNutrient(idx, amount) {
@@ -232,7 +221,7 @@ export class EnvironmentFields {
   paintResource(wx, wy, radiusWorld, lightAmt, nutrientAmt) {
     this._paintCircle(wx, wy, radiusWorld, (idx, falloff) => {
       if (lightAmt) this.userLight[idx] = Math.min(1.4, this.userLight[idx] + lightAmt * falloff);
-      if (nutrientAmt) this.nutrient[idx] = Math.min(2.4, this.nutrient[idx] + nutrientAmt * falloff);
+      if (nutrientAmt) this.nutrient[idx] = Math.min(2.6, this.nutrient[idx] + nutrientAmt * falloff);
       this.userToxin[idx] = Math.max(0, this.userToxin[idx] - 0.2 * falloff);
     });
   }
@@ -256,14 +245,17 @@ export class EnvironmentFields {
     const cy = (wy / worldH) * gh;
     const rx = Math.ceil((radiusWorld / worldW) * gw);
     const ry = Math.ceil((radiusWorld / worldH) * gh);
-    const r2 = (radiusWorld * radiusWorld);
+    const r2 = radiusWorld * radiusWorld;
 
-    for (let dy = -ry; dy <= ry; dy++) {
-      const gy = ((Math.floor(cy) + dy) % gh + gh) % gh;
-      const dwy = dy * (worldH / gh);
-      for (let dx = -rx; dx <= rx; dx++) {
-        const gx = ((Math.floor(cx) + dx) % gw + gw) % gw;
-        const dwx = dx * (worldW / gw);
+    const minY = Math.max(0, Math.floor(cy) - ry);
+    const maxY = Math.min(gh - 1, Math.floor(cy) + ry);
+    const minX = Math.max(0, Math.floor(cx) - rx);
+    const maxX = Math.min(gw - 1, Math.floor(cx) + rx);
+
+    for (let gy = minY; gy <= maxY; gy++) {
+      const dwy = (gy - cy) * (worldH / gh);
+      for (let gx = minX; gx <= maxX; gx++) {
+        const dwx = (gx - cx) * (worldW / gw);
         const dist2 = dwx * dwx + dwy * dwy;
         if (dist2 <= r2) {
           const falloff = 1 - Math.sqrt(dist2) / radiusWorld;

@@ -1,13 +1,11 @@
-// Persistent Browser Memory, Multi-Slot Saves & Compressed URL Share Codec for Primordia
-// Primary storage: IndexedDB (autosave + named manual save slots).
-// Portable sharing: quantized compact codec + gzip CompressionStream -> #save=... URL hash & JSON files.
+// Persistent Browser Memory, Multi-Slot Saves & Compressed URL Share Codec for Primordia (v4 9-Atomic Engine)
 
-const DB_NAME = 'primordia_memory_v2';
+const DB_NAME = 'primordia_memory_v3';
 const STORE_AUTOSAVE = 'autosave';
 const STORE_SLOTS = 'slots';
 const AUTOSAVE_KEY = 'current';
-const META_KEY = 'primordia_meta_v2';
-const FALLBACK_KEY = 'primordia_fallback_v2';
+const META_KEY = 'primordia_meta_v3';
+const FALLBACK_KEY = 'primordia_fallback_v3';
 
 function openDB() {
   return new Promise((resolve, reject) => {
@@ -30,7 +28,6 @@ function openDB() {
   });
 }
 
-// Quantized compact wire format (reduces save size by ~5x for shareable URLs & preset worlds)
 const Q100 = (arr) => Array.from(arr, (v) => Math.round(v * 100));
 const Q10 = (arr) => Array.from(arr, (v) => Math.round(v * 10));
 const UQ100 = (arr) => Float32Array.from(arr, (v) => v / 100);
@@ -58,7 +55,7 @@ export function compactPayload(payload) {
     if (!isAllZero(e.fields.userToxin)) fObj.ut = Q10(e.fields.userToxin);
   }
   return {
-    v: 2,
+    v: 4,
     t: payload.savedAt || Date.now(),
     ui: payload.ui || null,
     cam: payload.camera
@@ -98,19 +95,22 @@ export function compactPayload(payload) {
       ln: Array.from(e.lineage),
       gn: Array.from(e.generation),
       sl: Array.from(e.slot),
-      gp: Q100(e.gPhoto),
-      gm: Q100(e.gMotile),
-      gs: Q100(e.gShield),
-      gc: Q100(e.gConsume),
+      gt: Array.from(e.gType),
       ga: Q100(e.gAdhesion),
       gd: Q100(e.gDiffProb),
       gv: Array.from(e.gValence),
       gb: Q100(e.gBondLen),
       gk: Q100(e.gKinBias),
       gy: Q100(e.gAsym),
-      gu: e.gBudThresh ? Q100(e.gBudThresh) : null,
-      ge: e.gSense ? Q100(e.gSense) : null,
-      gh: e.gHueShift ? Q10(e.gHueShift) : null,
+      gu: Array.from(e.gBudSize),
+      ge: Q100(e.gSense),
+      gh: Q10(e.gHueShift),
+      sg: Q100(e.gSynGain),
+      sm: Q100(e.gSynMem),
+      st: Q100(e.gSynTurn),
+      sb: Q100(e.gSynBias),
+      mm: Q100(e.mem),
+      um: Array.from(e.umb),
       bd: Array.from(e.bonds),
       f: fObj,
     },
@@ -118,11 +118,7 @@ export function compactPayload(payload) {
 }
 
 export function expandPayload(c) {
-  if (!c) return null;
-  // Support legacy v1 JSON format too
-  if (c.schema === 'primordia-v1' && c.engine) return c;
-  if (c.v !== 2 || !c.e) return null;
-
+  if (!c || c.v !== 4 || !c.e) return null;
   const e = c.e;
   const fSize = e.f ? e.f.gw * e.f.gh : 0;
   const fields = e.f
@@ -140,7 +136,7 @@ export function expandPayload(c) {
     : null;
 
   return {
-    schema: 'primordia-v2',
+    schema: 'primordia-v4',
     savedAt: c.t || Date.now(),
     ui: c.ui || null,
     camera: c.cam
@@ -155,7 +151,7 @@ export function expandPayload(c) {
         }
       : null,
     engine: {
-      version: 1,
+      version: 4,
       worldW: e.w,
       worldH: e.h,
       config: e.cfg,
@@ -176,26 +172,28 @@ export function expandPayload(c) {
       lineage: Int32Array.from(e.ln),
       generation: Int32Array.from(e.gn),
       slot: Uint8Array.from(e.sl),
-      gPhoto: UQ100(e.gp),
-      gMotile: UQ100(e.gm),
-      gShield: UQ100(e.gs),
-      gConsume: UQ100(e.gc),
+      gType: Uint8Array.from(e.gt),
       gAdhesion: UQ100(e.ga),
       gDiffProb: UQ100(e.gd),
       gValence: Uint8Array.from(e.gv),
       gBondLen: UQ100(e.gb),
       gKinBias: UQ100(e.gk),
       gAsym: UQ100(e.gy),
-      gBudThresh: e.gu ? UQ100(e.gu) : Float32Array.from({ length: e.n }, () => 3.0),
-      gSense: e.ge ? UQ100(e.ge) : Float32Array.from({ length: e.n }, () => 0.5),
-      gHueShift: e.gh ? UQ10(e.gh) : null,
+      gBudSize: Uint8Array.from(e.gu),
+      gSense: UQ100(e.ge),
+      gHueShift: UQ10(e.gh),
+      gSynGain: UQ100(e.sg),
+      gSynMem: UQ100(e.sm),
+      gSynTurn: UQ100(e.st),
+      gSynBias: UQ100(e.sb),
+      mem: UQ100(e.mm),
+      umb: Int32Array.from(e.um),
       bonds: Int32Array.from(e.bd),
       fields,
     },
   };
 }
 
-// Base64URL helpers
 function bytesToBase64Url(bytes) {
   let bin = '';
   const chunk = 0x8000;
@@ -232,42 +230,32 @@ async function gunzipBytes(bytes) {
 }
 
 export async function encodeShareCode(payload) {
-  // Drop redundant light/toxin grids from share link (recomputed smoothly by field pattern),
-  // keeping nutrients & user-painted zones + every cell, genome & bond!
   const compact = compactPayload(payload);
-  if (compact.e && compact.e.f) {
-    delete compact.e.f.lt;
-    delete compact.e.f.tx;
-  }
   const raw = new TextEncoder().encode(JSON.stringify(compact));
   if (typeof CompressionStream !== 'undefined') {
     const gz = await gzipBytes(raw);
-    return 'gz1.' + bytesToBase64Url(gz);
+    return 'gz4.' + bytesToBase64Url(gz);
   }
-  return 'raw1.' + bytesToBase64Url(raw);
+  return 'raw4.' + bytesToBase64Url(raw);
 }
 
 export async function decodeShareCode(input) {
   if (!input || typeof input !== 'string') return null;
   let code = input.trim();
-  // Accept full URLs containing #save=...
   const hashIdx = code.indexOf('save=');
   if (hashIdx >= 0) {
     code = code.slice(hashIdx + 5).split('&')[0];
   }
   try {
-    if (code.startsWith('gz1.')) {
+    if (code.startsWith('gz4.')) {
       const gz = base64UrlToBytes(code.slice(4));
       const raw = await gunzipBytes(gz);
-      const obj = JSON.parse(new TextDecoder().decode(raw));
-      return expandPayload(obj);
+      return expandPayload(JSON.parse(new TextDecoder().decode(raw)));
     }
-    if (code.startsWith('raw1.')) {
+    if (code.startsWith('raw4.')) {
       const raw = base64UrlToBytes(code.slice(5));
-      const obj = JSON.parse(new TextDecoder().decode(raw));
-      return expandPayload(obj);
+      return expandPayload(JSON.parse(new TextDecoder().decode(raw)));
     }
-    // Plain JSON paste
     if (code.startsWith('{')) {
       return expandPayload(JSON.parse(code));
     }
@@ -348,7 +336,7 @@ export class MemoryStore {
           req.onsuccess = () => resolve(req.result || null);
           req.onerror = () => reject(req.error);
         });
-        if (rec) {
+        if (rec && rec.engine?.version === 4) {
           this.lastSavedAt = rec.savedAt || 0;
           return rec;
         }
@@ -377,24 +365,6 @@ export class MemoryStore {
     }
   }
 
-  async clearAutosave() {
-    this.lastSavedAt = 0;
-    try { localStorage.removeItem(META_KEY); } catch (_) {}
-    try { localStorage.removeItem(FALLBACK_KEY); } catch (_) {}
-    try {
-      const db = await this._getDB();
-      if (db) {
-        await new Promise((resolve, reject) => {
-          const tx = db.transaction(STORE_AUTOSAVE, 'readwrite');
-          tx.objectStore(STORE_AUTOSAVE).delete(AUTOSAVE_KEY);
-          tx.oncomplete = () => resolve();
-          tx.onerror = () => reject(tx.error);
-        });
-      }
-    } catch (_) {}
-  }
-
-  // --- Multi-Slot Named Saves ---
   async listSlots() {
     try {
       const db = await this._getDB();

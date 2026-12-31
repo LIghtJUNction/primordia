@@ -1,7 +1,18 @@
-// Purely read-only observer & telemetry analyzer.
-// Discovers emergent multicellular assemblies via graph connected-components (never affects physics!).
+// Purely read-only observer & telemetry analyzer for the 9-Atomic Cell Biosphere.
+// Discovers emergent multicellular assemblies, cell membranes, toothed jaws, & emergent brains.
 
-import { MAX_BONDS, MAX_CELLS } from './engine.js';
+import {
+  MAX_BONDS,
+  MAX_CELLS,
+  NUM_TYPES,
+  T_ARMOR,
+  T_DIGEST,
+  T_FANG,
+  T_MOTOR,
+  T_NEURON,
+  T_SENSOR,
+  T_SPORE,
+} from './engine.js';
 
 export class EcosystemAnalyzer {
   constructor(historyLimit = 72) {
@@ -18,15 +29,17 @@ export class EcosystemAnalyzer {
 
     this.latest = {
       aliveCount: 0,
-      assemblyCount: 0,      // Emergent bodies with >= 4 bonded cells
-      symbioticCount: 0,     // Assemblies with >= 2 distinct dominant cell roles (true division of labor!)
+      assemblyCount: 0,
+      symbioticCount: 0,
+      brainCount: 0,         // Emergent organisms with active neural/sensory circuits!
       largestBody: 0,
       largestBodyCells: [],
-      multicellularRatio: 0, // Fraction of cells living inside bodies of size >= 3
+      multicellularRatio: 0,
       avgEnergy: 0,
       maxGen: 1,
-      roleMix: [0.25, 0.25, 0.25, 0.25],
-      topAssemblies: [],     // Top emergent macro-bodies for optional halo visualization
+      typeCounts: new Array(NUM_TYPES).fill(0),
+      typeMix: new Array(NUM_TYPES).fill(0),
+      topAssemblies: [],
     };
   }
 
@@ -63,68 +76,47 @@ export class EcosystemAnalyzer {
 
     let aliveCount = 0;
     let totalEnergy = 0;
-    let sumP = 0, sumM = 0, sumS = 0, sumC = 0;
+    const typeCounts = new Array(NUM_TYPES).fill(0);
     let assemblyCount = 0;
     let symbioticCount = 0;
+    let brainCount = 0;
     let cellsInMulti = 0;
     let largestSize = 0;
     let largestCells = [];
     const topAssemblies = [];
 
-    const W = engine.worldW;
-    const H = engine.worldH;
-    const halfW = W * 0.5;
-    const halfH = H * 0.5;
-
     for (let i = 0; i < MAX_CELLS; i++) {
       if (!engine.alive[i]) continue;
       aliveCount++;
       totalEnergy += engine.energy[i];
-      sumP += engine.pPhoto[i];
-      sumM += engine.pMotile[i];
-      sumS += engine.pShield[i];
-      sumC += engine.pConsume[i];
+      typeCounts[engine.type[i]]++;
 
       if (visited[i]) continue;
 
-      // BFS to discover connected bonded assembly
       let head = 0;
       let tail = 0;
       queue[tail++] = i;
       visited[i] = 1;
 
-      const rx = engine.x[i];
-      const ry = engine.y[i];
-      let sumDx = 0;
-      let sumDy = 0;
-      let maxR2 = 0;
-      let roleMask = 0;
+      let sumX = 0;
+      let sumY = 0;
       let sumE = 0;
+      let typeMask = 0;
+      let neuronN = 0;
+      let sensorN = 0;
+      let motorN = 0;
 
       while (head < tail) {
         const cur = queue[head++];
         sumE += engine.energy[cur];
+        sumX += engine.x[cur];
+        sumY += engine.y[cur];
 
-        // Track dominant role bitmask for division-of-labor detection
-        const p = engine.pPhoto[cur];
-        const m = engine.pMotile[cur];
-        const s = engine.pShield[cur];
-        const c = engine.pConsume[cur];
-        let dom = 0;
-        let domV = p;
-        if (m > domV) { dom = 1; domV = m; }
-        if (s > domV) { dom = 2; domV = s; }
-        if (c > domV) { dom = 3; domV = c; }
-        if (domV > 0.36) roleMask |= (1 << dom);
-
-        let dx = engine.x[cur] - rx;
-        let dy = engine.y[cur] - ry;
-        if (dx > halfW) dx -= W;
-        else if (dx < -halfW) dx += W;
-        if (dy > halfH) dy -= H;
-        else if (dy < -halfH) dy += H;
-        sumDx += dx;
-        sumDy += dy;
+        const t = engine.type[cur];
+        typeMask |= 1 << t;
+        if (t === T_NEURON) neuronN++;
+        else if (t === T_SENSOR) sensorN++;
+        else if (t === T_MOTOR) motorN++;
 
         const base = cur * MAX_BONDS;
         for (let b = 0; b < MAX_BONDS; b++) {
@@ -139,35 +131,33 @@ export class EcosystemAnalyzer {
       const size = tail;
       if (size >= 3) cellsInMulti += size;
 
-      // Count distinct roles in this assembly
-      const distinctRoles =
-        (roleMask & 1) + ((roleMask >> 1) & 1) + ((roleMask >> 2) & 1) + ((roleMask >> 3) & 1);
+      // Count distinct atomic cell types in this organism
+      let distinctTypes = 0;
+      for (let t = 0; t < NUM_TYPES; t++) {
+        if ((typeMask >> t) & 1) distinctTypes++;
+      }
+
+      const hasBrain = size >= 4 && neuronN >= 1 && (sensorN >= 1 || motorN >= 1);
 
       if (size >= 4) {
         assemblyCount++;
-        if (distinctRoles >= 2) symbioticCount++;
+        if (distinctTypes >= 2) symbioticCount++;
+        if (hasBrain) brainCount++;
 
-        const cxOff = sumDx / size;
-        const cyOff = sumDy / size;
-        // Bounding radius around centroid
+        const cx = sumX / size;
+        const cy = sumY / size;
+        let maxR2 = 0;
         for (let k = 0; k < size; k++) {
           const cur = queue[k];
-          let dx = engine.x[cur] - rx;
-          let dy = engine.y[cur] - ry;
-          if (dx > halfW) dx -= W;
-          else if (dx < -halfW) dx += W;
-          if (dy > halfH) dy -= H;
-          else if (dy < -halfH) dy += H;
-          const r2 = (dx - cxOff) ** 2 + (dy - cyOff) ** 2;
+          const r2 = (engine.x[cur] - cx) ** 2 + (engine.y[cur] - cy) ** 2;
           if (r2 > maxR2) maxR2 = r2;
         }
 
-        const cx = ((rx + cxOff) % W + W) % W;
-        const cy = ((ry + cyOff) % H + H) % H;
         topAssemblies.push({
           seedCell: i,
           size,
-          distinctRoles,
+          distinctTypes,
+          hasBrain,
           cx,
           cy,
           radius: Math.sqrt(maxR2) + 2.4,
@@ -186,18 +176,21 @@ export class EcosystemAnalyzer {
 
     const invAlive = aliveCount > 0 ? 1 / aliveCount : 0;
     const multiRatio = aliveCount > 0 ? cellsInMulti / aliveCount : 0;
+    const typeMix = typeCounts.map((c) => c * invAlive);
 
     this.latest = {
       aliveCount,
       assemblyCount,
       symbioticCount,
+      brainCount,
       largestBody: largestSize,
       largestBodyCells: largestCells,
       multicellularRatio: multiRatio,
       avgEnergy: totalEnergy * invAlive,
       maxGen: engine.maxGeneration,
-      roleMix: [sumP * invAlive, sumM * invAlive, sumS * invAlive, sumC * invAlive],
-      topAssemblies: topAssemblies.slice(0, 18),
+      typeCounts,
+      typeMix,
+      topAssemblies: topAssemblies.slice(0, 22),
     };
 
     const h = this.history;
@@ -219,59 +212,54 @@ export class EcosystemAnalyzer {
     const cells = engine.getConnectedComponent(cellIdx);
     if (cells.length === 0) return null;
 
-    let sumP = 0, sumM = 0, sumS = 0, sumC = 0;
-    let sumE = 0, sumAdh = 0, sumDiff = 0, sumVal = 0;
+    const counts = new Array(NUM_TYPES).fill(0);
+    let sumE = 0, sumAdh = 0, sumDiff = 0, sumSig = 0;
+    let sumX = 0, sumY = 0;
     let maxGen = 0, maxAge = 0;
+    let assemblingEmbryos = 0;
     const lineages = new Set();
-
-    const W = engine.worldW;
-    const H = engine.worldH;
-    const halfW = W * 0.5;
-    const halfH = H * 0.5;
-    const rx = engine.x[cells[0]];
-    const ry = engine.y[cells[0]];
-    let sumDx = 0, sumDy = 0;
 
     for (let k = 0; k < cells.length; k++) {
       const c = cells[k];
-      sumP += engine.pPhoto[c];
-      sumM += engine.pMotile[c];
-      sumS += engine.pShield[c];
-      sumC += engine.pConsume[c];
+      counts[engine.type[c]]++;
       sumE += engine.energy[c];
       sumAdh += engine.pAdhesion[c];
       sumDiff += engine.pDiffProb[c];
-      sumVal += engine.gValence[c];
+      sumSig += Math.abs(engine.sigA[c]);
+      sumX += engine.x[c];
+      sumY += engine.y[c];
       if (engine.generation[c] > maxGen) maxGen = engine.generation[c];
       if (engine.age[c] > maxAge) maxAge = engine.age[c];
+      if (engine.umbilicalParent[c] >= 0) assemblingEmbryos++;
       lineages.add(engine.lineage[c]);
-
-      let dx = engine.x[c] - rx;
-      let dy = engine.y[c] - ry;
-      if (dx > halfW) dx -= W;
-      else if (dx < -halfW) dx += W;
-      if (dy > halfH) dy -= H;
-      else if (dy < -halfH) dy += H;
-      sumDx += dx;
-      sumDy += dy;
     }
 
     const n = cells.length;
-    const cx = ((rx + sumDx / n) % W + W) % W;
-    const cy = ((ry + sumDy / n) % H + H) % H;
+    const distinctTypes = counts.filter((c) => c > 0).length;
+    const hasMembrane = counts[T_ARMOR] >= 2;
+    const hasJaw = counts[T_FANG] >= 1 && counts[T_DIGEST] >= 1;
+    const hasBrain = counts[T_NEURON] >= 1 && (counts[T_SENSOR] >= 1 || counts[T_MOTOR] >= 1);
+    const hasSpore = counts[T_SPORE] >= 1;
 
     return {
       seedCell: cellIdx,
       cells,
       size: n,
-      cx,
-      cy,
+      cx: sumX / n,
+      cy: sumY / n,
       totalEnergy: sumE,
       avgEnergy: sumE / n,
-      roles: [sumP / n, sumM / n, sumS / n, sumC / n],
+      counts,
+      ratios: counts.map((c) => c / n),
+      distinctTypes,
       adhesion: sumAdh / n,
       diffProb: sumDiff / n,
-      valence: sumVal / n,
+      neuralActivity: sumSig / n,
+      hasMembrane,
+      hasJaw,
+      hasBrain,
+      hasSpore,
+      assemblingEmbryos,
       maxGen,
       maxAge,
       chimeric: lineages.size > 1,

@@ -4,7 +4,7 @@
 
 import { PixelLifeEngine } from '../sim/engine.js';
 import { EcosystemAnalyzer } from '../sim/analytics.js';
-import { DEFAULT_MATRIX, PRESETS, ROLES, cloneMatrix, randomizeMatrix } from '../sim/presets.js';
+import { ATOM_TYPES, DEFAULT_MATRIX, PRESETS, cloneMatrix, randomizeMatrix } from '../sim/presets.js';
 import { PRESET_SAVES } from '../sim/preset_saves.js';
 import { MemoryStore, decodeShareCode, encodeShareCode } from '../sim/storage.js';
 import { PixelRenderer } from '../render/renderer.js';
@@ -66,17 +66,11 @@ const el = {
   sparkMulti: document.getElementById('spark-multi'),
 
   insGen: document.getElementById('ins-gen'),
+  insBrains: document.getElementById('ins-brains'),
   insSymbio: document.getElementById('ins-symbio'),
   insBonds: document.getElementById('ins-bonds'),
-  insEnergy: document.getElementById('ins-energy'),
-  barPhoto: document.getElementById('bar-photo'),
-  barMotile: document.getElementById('bar-motile'),
-  barShield: document.getElementById('bar-shield'),
-  barConsume: document.getElementById('bar-consume'),
-  legPhoto: document.getElementById('leg-photo'),
-  legMotile: document.getElementById('leg-motile'),
-  legShield: document.getElementById('leg-shield'),
-  legConsume: document.getElementById('leg-consume'),
+  insRoleBar: document.getElementById('ins-role-bar'),
+  insAtomLegend: document.getElementById('ins-atom-legend'),
   btnFindLargest: document.getElementById('btn-find-largest'),
 
   memDot: document.getElementById('mem-dot'),
@@ -124,18 +118,12 @@ const el = {
   orgBadges: document.getElementById('org-badges'),
   orgTitle: document.getElementById('org-title'),
   orgSub: document.getElementById('org-sub'),
-  orgBarPhoto: document.getElementById('org-bar-photo'),
-  orgBarMotile: document.getElementById('org-bar-motile'),
-  orgBarShield: document.getElementById('org-bar-shield'),
-  orgBarConsume: document.getElementById('org-bar-consume'),
-  orgR0: document.getElementById('org-r0'),
-  orgR1: document.getElementById('org-r1'),
-  orgR2: document.getElementById('org-r2'),
-  orgR3: document.getElementById('org-r3'),
+  orgRoleBar: document.getElementById('org-role-bar'),
+  orgAtomsGrid: document.getElementById('org-atoms-grid'),
   orgGen: document.getElementById('org-gen'),
   orgEnergy: document.getElementById('org-energy'),
+  orgNeural: document.getElementById('org-neural'),
   orgAdh: document.getElementById('org-adh'),
-  orgDiff: document.getElementById('org-diff'),
   btnFollowOrg: document.getElementById('btn-follow-org'),
   btnCloneOrg: document.getElementById('btn-clone-org'),
   btnClearOrg: document.getElementById('btn-clear-org'),
@@ -677,33 +665,34 @@ document.getElementById('tg-abiogenesis').addEventListener('change', (e) => { en
 function renderChemMatrix() {
   const wrap = el.chemMatrix;
   wrap.innerHTML = '';
+  const n = ATOM_TYPES.length;
   wrap.appendChild(document.createElement('div'));
-  for (let c = 0; c < 4; c++) {
+  for (let c = 0; c < n; c++) {
     const h = document.createElement('div');
     h.className = 'mat-head';
-    h.title = `目标：${ROLES[c].name}`;
-    h.innerHTML = `<i class="dot ${ROLES[c].id}"></i>`;
+    h.title = `目标：${ATOM_TYPES[c].name}（${ATOM_TYPES[c].desc}）`;
+    h.innerHTML = `<i class="dot" style="background:${ATOM_TYPES[c].color}"></i>`;
     wrap.appendChild(h);
   }
-  for (let r = 0; r < 4; r++) {
+  for (let r = 0; r < n; r++) {
     const rh = document.createElement('div');
     rh.className = 'mat-head';
-    rh.title = `主体：${ROLES[r].name}`;
-    rh.innerHTML = `<i class="dot ${ROLES[r].id}"></i>`;
+    rh.title = `主体：${ATOM_TYPES[r].name}（${ATOM_TYPES[r].desc}）`;
+    rh.innerHTML = `<i class="dot" style="background:${ATOM_TYPES[r].color}"></i>`;
     wrap.appendChild(rh);
 
-    for (let c = 0; c < 4; c++) {
+    for (let c = 0; c < n; c++) {
       const val = engine.matrix[r][c];
       const cell = document.createElement('button');
       cell.className = 'mat-cell';
-      cell.textContent = (val >= 0 ? '+' : '') + val.toFixed(2);
-      cell.title = `${ROLES[r].name} → ${ROLES[c].name}：点击步进调整`;
+      cell.textContent = (val >= 0 ? '+' : '') + val.toFixed(1);
+      cell.title = `${ATOM_TYPES[r].name} → ${ATOM_TYPES[c].name}：点击步进调整`;
       styleMatrixCell(cell, val);
       cell.addEventListener('click', () => {
         let next = Math.round((engine.matrix[r][c] + 0.25) * 100) / 100;
         if (next > 0.85) next = -0.75;
         engine.matrix[r][c] = next;
-        cell.textContent = (next >= 0 ? '+' : '') + next.toFixed(2);
+        cell.textContent = (next >= 0 ? '+' : '') + next.toFixed(1);
         styleMatrixCell(cell, next);
       });
       wrap.appendChild(cell);
@@ -1133,19 +1122,26 @@ function updateTelemetryUI(stats) {
   }
 
   el.insGen.textContent = `Gen ${stats.maxGen}`;
+  el.insBrains.textContent = stats.brainCount;
   el.insSymbio.textContent = stats.symbioticCount;
   el.insBonds.textContent = engine.bondTotal;
-  el.insEnergy.textContent = stats.avgEnergy.toFixed(2);
 
-  const [p, m, s, c] = stats.roleMix.map((v) => Math.round(v * 100));
-  el.barPhoto.style.width = `${p}%`;
-  el.barMotile.style.width = `${m}%`;
-  el.barShield.style.width = `${s}%`;
-  el.barConsume.style.width = `${Math.max(0, 100 - p - m - s)}%`;
-  el.legPhoto.textContent = `${p}%`;
-  el.legMotile.textContent = `${m}%`;
-  el.legShield.textContent = `${s}%`;
-  el.legConsume.textContent = `${c}%`;
+  // Render 9-atomic stacked bar & 3x3 legend cleanly
+  if (el.insRoleBar.childElementCount !== ATOM_TYPES.length) {
+    el.insRoleBar.innerHTML = ATOM_TYPES.map(
+      (a) => `<span class="role-seg" style="background:${a.color};width:11%"></span>`
+    ).join('');
+    el.insAtomLegend.innerHTML = ATOM_TYPES.map(
+      (a) => `<div class="atom-chip" title="${a.desc}"><i class="dot" style="background:${a.color}"></i><span>${a.name}</span><strong>0%</strong></div>`
+    ).join('');
+  }
+  const segs = el.insRoleBar.children;
+  const chips = el.insAtomLegend.children;
+  for (let t = 0; t < ATOM_TYPES.length; t++) {
+    const pct = Math.round((stats.typeMix[t] || 0) * 100);
+    if (segs[t]) segs[t].style.width = `${pct}%`;
+    if (chips[t]) chips[t].querySelector('strong').textContent = `${pct}%`;
+  }
 }
 
 function updateOrganismInspector(info) {
@@ -1159,34 +1155,44 @@ function updateOrganismInspector(info) {
   el.orgDetail.classList.remove('hidden');
 
   const isMulti = info.size >= 2;
-  const distinctRoles = info.roles.filter((v) => v >= 0.18).length;
-  el.orgTitle.textContent =
-    info.size >= 8 ? '高级多细胞生命体' : info.size >= 3 ? '涌现多细胞体' : isMulti ? '共生双细胞' : '独立单细胞';
+  el.orgTitle.textContent = info.hasBrain
+    ? '智慧神经多细胞体'
+    : info.size >= 8
+      ? '高级多细胞生命体'
+      : info.size >= 3
+        ? '涌现多细胞体'
+        : isMulti
+          ? '共生双细胞'
+          : '独立原子细胞';
   el.orgSub.textContent = `谱系 #${info.lineageId} · ${info.size} 像素细胞`;
 
   let badges = '';
-  if (info.size >= 3 && distinctRoles >= 2) {
-    badges += `<span class="micro-tag symbio">分工共生 (${distinctRoles}角色)</span>`;
-  }
-  if (info.chimeric) {
-    badges += `<span class="micro-tag chimera">跨谱系嵌合 (${info.lineageCount})</span>`;
-  }
+  if (info.hasBrain) badges += `<span class="micro-tag brain">涌现神经脑</span>`;
+  if (info.hasMembrane) badges += `<span class="micro-tag armor">细胞护膜</span>`;
+  if (info.hasJaw) badges += `<span class="micro-tag jaw">利齿消化口器</span>`;
+  if (info.assemblingEmbryos > 0) badges += `<span class="micro-tag embryo">胚胎组装中</span>`;
+  else if (info.hasSpore) badges += `<span class="micro-tag symbio">育儿囊</span>`;
+  if (info.chimeric) badges += `<span class="micro-tag chimera">跨谱系嵌合</span>`;
   el.orgBadges.innerHTML = badges;
 
-  const [r0, r1, r2, r3] = info.roles.map((v) => Math.round(v * 100));
-  el.orgBarPhoto.style.width = `${r0}%`;
-  el.orgBarMotile.style.width = `${r1}%`;
-  el.orgBarShield.style.width = `${r2}%`;
-  el.orgBarConsume.style.width = `${Math.max(0, 100 - r0 - r1 - r2)}%`;
-  el.orgR0.textContent = `${r0}%`;
-  el.orgR1.textContent = `${r1}%`;
-  el.orgR2.textContent = `${r2}%`;
-  el.orgR3.textContent = `${r3}%`;
+  // Dynamic 9-atomic bar & active organ pills
+  let barHtml = '';
+  let pillsHtml = '';
+  for (let t = 0; t < ATOM_TYPES.length; t++) {
+    const cnt = info.counts[t];
+    if (cnt <= 0) continue;
+    const pct = (cnt / info.size) * 100;
+    const a = ATOM_TYPES[t];
+    barHtml += `<span class="role-seg" style="background:${a.color};width:${pct.toFixed(1)}%"></span>`;
+    pillsHtml += `<span class="org-atom-pill" title="${a.desc}"><i class="dot" style="background:${a.color}"></i>${a.name} ×${cnt}</span>`;
+  }
+  el.orgRoleBar.innerHTML = barHtml;
+  el.orgAtomsGrid.innerHTML = pillsHtml;
 
   el.orgGen.textContent = `Gen ${info.maxGen}`;
   el.orgEnergy.textContent = info.totalEnergy.toFixed(2);
+  el.orgNeural.textContent = `${Math.round(info.neuralActivity * 100)}%`;
   el.orgAdh.textContent = `${Math.round(info.adhesion * 100)}%`;
-  el.orgDiff.textContent = `${Math.round(info.diffProb * 100)}%`;
 
   renderer.renderOrganismPreview(el.orgPreview, info);
 }

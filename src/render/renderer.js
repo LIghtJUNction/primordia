@@ -1,7 +1,8 @@
-// Crisp Pixel-First Canvas Renderer with seamless toroidal viewport,
-// bioluminescent multicellular auras, kinetic trails, & live bond energy pulses.
+// Crisp Pixel-First Bounded Biosphere Renderer (ZERO repeating wallpaper tiling!)
+// Features: studio petri-dish boundary frame, 12-hue bioluminescence, color-tinted bonds,
+// live bioelectric neural sparks, visible umbilical embryo cords, and Retina organism microscope.
 
-import { MAX_BONDS, MAX_CELLS } from '../sim/engine.js';
+import { MAX_BONDS, MAX_CELLS, T_NEURON, T_SENSOR } from '../sim/engine.js';
 
 export class PixelRenderer {
   constructor(canvas, engine) {
@@ -9,14 +10,14 @@ export class PixelRenderer {
     this.ctx = canvas.getContext('2d', { alpha: false });
     this.engine = engine;
 
-    // Offscreen environmental field buffer (90 x 56)
+    // Offscreen environmental field buffer
     this.fieldCanvas = document.createElement('canvas');
     this.fieldCanvas.width = engine.fields.gw;
     this.fieldCanvas.height = engine.fields.gh;
     this.fieldCtx = this.fieldCanvas.getContext('2d');
     this.fieldImg = this.fieldCtx.createImageData(engine.fields.gw, engine.fields.gh);
 
-    // 12-hue full-spectrum bioluminescent glow sprites & tinted bond palettes (every 30° around the wheel)
+    // 12-hue full-spectrum bioluminescent glow sprites & tinted bond palettes
     this.glowSprites = { dark: [], light: [] };
     this.bondColors = { dark: [], light: [] };
     for (let b = 0; b < 12; b++) {
@@ -24,12 +25,12 @@ export class PixelRenderer {
       const [dr, dg, db] = hueToRgb(deg, 0.88, 0.62);
       const [lr, lg, lb] = hueToRgb(deg, 0.78, 0.46);
       this.glowSprites.dark.push(this._makeGlowSprite(dr, dg, db, 0.27));
-      this.glowSprites.light.push(this._makeGlowSprite(lr, lg, lb, 0.15));
+      this.glowSprites.light.push(this._makeGlowSprite(lr, lg, lb, 0.14));
       this.bondColors.dark.push(`rgba(${dr},${dg},${db},0.56)`);
       this.bondColors.light.push(`rgba(${lr},${lg},${lb},0.48)`);
     }
 
-    // Camera state (world center + zoom multiplier)
+    // Bounded camera state
     this.camX = engine.worldW * 0.5;
     this.camY = engine.worldH * 0.5;
     this.targetCamX = this.camX;
@@ -37,7 +38,6 @@ export class PixelRenderer {
     this.zoom = 1.0;
     this.targetZoom = 1.0;
 
-    // Display options
     this.options = {
       showFields: true,
       showBonds: true,
@@ -45,14 +45,12 @@ export class PixelRenderer {
       lightMode: false,
     };
 
-    // Viewport metrics
     this.dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.vpW = window.innerWidth;
     this.vpH = window.innerHeight;
     this.baseScale = 1;
     this.animTime = 0;
 
-    // Hover brush indicator
     this.pointer = { active: false, sx: 0, sy: 0, radiusWorld: 22, tool: 'inspect' };
 
     this.resize();
@@ -67,7 +65,7 @@ export class PixelRenderer {
     const half = size * 0.5;
     const grad = gctx.createRadialGradient(half, half, 1, half, half, half);
     grad.addColorStop(0, `rgba(${r},${g},${b},${peakAlpha})`);
-    grad.addColorStop(0.45, `rgba(${r},${g},${b},${peakAlpha * 0.38})`);
+    grad.addColorStop(0.45, `rgba(${r},${g},${b},${peakAlpha * 0.36})`);
     grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
     gctx.fillStyle = grad;
     gctx.fillRect(0, 0, size, size);
@@ -83,10 +81,9 @@ export class PixelRenderer {
     this.canvas.style.width = `${this.vpW}px`;
     this.canvas.style.height = `${this.vpH}px`;
 
-    // Balanced area-preserving base scale so both portrait phones and wide desktops
-    // see a lush, bustling living ecosystem seamlessly tiled edge-to-edge.
+    // Balanced default scale: fits comfortably with lush detail; zooming out cleanly reveals the full bounded dish!
     const areaScale = Math.sqrt((this.vpW * this.vpH) / (this.engine.worldW * this.engine.worldH));
-    this.baseScale = Math.max(1.65, areaScale * 1.06);
+    this.baseScale = Math.max(1.35, areaScale * 0.96);
   }
 
   getScale() {
@@ -95,24 +92,30 @@ export class PixelRenderer {
 
   screenToWorld(sx, sy) {
     const scale = this.getScale();
-    const wx = this.camX + (sx - this.vpW * 0.5) / scale;
-    const wy = this.camY + (sy - this.vpH * 0.5) / scale;
+    return {
+      x: this.camX + (sx - this.vpW * 0.5) / scale,
+      y: this.camY + (sy - this.vpH * 0.5) / scale,
+    };
+  }
+
+  _clampCamera() {
     const W = this.engine.worldW;
     const H = this.engine.worldH;
-    return {
-      x: ((wx % W) + W) % W,
-      y: ((wy % H) + H) % H,
-    };
+    const padX = Math.max(30, W * 0.14);
+    const padY = Math.max(30, H * 0.14);
+    this.targetCamX = Math.max(-padX, Math.min(W + padX, this.targetCamX));
+    this.targetCamY = Math.max(-padY, Math.min(H + padY, this.targetCamY));
+    this.camX = Math.max(-padX, Math.min(W + padX, this.camX));
+    this.camY = Math.max(-padY, Math.min(H + padY, this.camY));
   }
 
   panByScreen(dsx, dsy) {
     const scale = this.getScale();
-    const W = this.engine.worldW;
-    const H = this.engine.worldH;
-    this.targetCamX = ((this.targetCamX - dsx / scale) % W + W) % W;
-    this.targetCamY = ((this.targetCamY - dsy / scale) % H + H) % H;
+    this.targetCamX -= dsx / scale;
+    this.targetCamY -= dsy / scale;
     this.camX = this.targetCamX;
     this.camY = this.targetCamY;
+    this._clampCamera();
   }
 
   zoomAt(factor, sx, sy) {
@@ -120,15 +123,13 @@ export class PixelRenderer {
     this.targetZoom = Math.max(0.45, Math.min(9.5, this.targetZoom * factor));
     this.zoom = this.targetZoom;
     const scale = this.getScale();
-    const W = this.engine.worldW;
-    const H = this.engine.worldH;
-    this.targetCamX = ((before.x - (sx - this.vpW * 0.5) / scale) % W + W) % W;
-    this.targetCamY = ((before.y - (sy - this.vpH * 0.5) / scale) % H + H) % H;
+    this.targetCamX = before.x - (sx - this.vpW * 0.5) / scale;
+    this.targetCamY = before.y - (sy - this.vpH * 0.5) / scale;
     this.camX = this.targetCamX;
     this.camY = this.targetCamY;
+    this._clampCamera();
   }
 
-  // Smoothly zoom centered on viewport (used by +/- zoom buttons & keyboard shortcuts)
   stepZoom(factor) {
     this.targetZoom = Math.max(0.45, Math.min(9.5, this.targetZoom * factor));
   }
@@ -160,27 +161,14 @@ export class PixelRenderer {
     if (!cam) return;
     if (Number.isFinite(cam.camX)) this.camX = this.targetCamX = cam.camX;
     if (Number.isFinite(cam.camY)) this.camY = this.targetCamY = cam.camY;
-    if (Number.isFinite(cam.zoom)) this.zoom = this.targetZoom = Math.max(0.65, Math.min(8.5, cam.zoom));
-    if (cam.options) {
-      this.options = { ...this.options, ...cam.options };
-    }
+    if (Number.isFinite(cam.zoom)) this.zoom = this.targetZoom = Math.max(0.45, Math.min(9.5, cam.zoom));
+    if (cam.options) this.options = { ...this.options, ...cam.options };
+    this._clampCamera();
   }
 
   _updateCameraSmooth() {
-    const W = this.engine.worldW;
-    const H = this.engine.worldH;
-    const halfW = W * 0.5;
-    const halfH = H * 0.5;
-
-    let dx = this.targetCamX - this.camX;
-    let dy = this.targetCamY - this.camY;
-    if (dx > halfW) dx -= W;
-    else if (dx < -halfW) dx += W;
-    if (dy > halfH) dy -= H;
-    else if (dy < -halfH) dy += H;
-
-    this.camX = ((this.camX + dx * 0.14) % W + W) % W;
-    this.camY = ((this.camY + dy * 0.14) % H + H) % H;
+    this.camX += (this.targetCamX - this.camX) * 0.14;
+    this.camY += (this.targetCamY - this.camY) * 0.14;
     this.zoom += (this.targetZoom - this.zoom) * 0.16;
   }
 
@@ -195,18 +183,15 @@ export class PixelRenderer {
       const n = Math.min(1.45, nutrient[i]);
       const t = Math.min(1.35, toxin[i]);
 
-      // Subtle topographic contour line accents on light & toxin fronts
       const lContour = Math.abs((l * 4.5) % 1 - 0.5) < 0.045 && l > 0.55 ? 1 : 0;
       const tContour = Math.abs((t * 4.0) % 1 - 0.5) < 0.05 && t > 0.38 ? 1 : 0;
 
       let r, g, b;
       if (lightMode) {
-        // Refined Apple Microscope Paper substrate
         r = 242 + l * 11 - n * 24 + t * 14 - lContour * 5 + tContour * 8;
         g = 244 + l * 9 + n * 5 - t * 38 - lContour * 4 - tContour * 14;
         b = 248 + l * 1 + n * 4 - t * 24 - lContour * 2 - tContour * 8;
       } else {
-        // Deep Studio Obsidian (#07090F) with luminous solar caustics, teal nutrients & rose hazard zones
         r = 7 + l * 25 + t * 52 + n * 5 + lContour * 8 + tContour * 14;
         g = 9 + l * 24 + n * 34 + t * 7 + lContour * 7 + tContour * 2;
         b = 15 + l * 16 + n * 32 + t * 28 + lContour * 4 + tContour * 8;
@@ -221,19 +206,6 @@ export class PixelRenderer {
     this.fieldCtx.putImageData(this.fieldImg, 0, 0);
   }
 
-  // Compute screen tile offsets needed to seamlessly cover the entire viewport toroidally
-  _getVisibleTileOffsets(W, H, scale) {
-    const tileW = W * scale;
-    const tileH = H * scale;
-    const halfSpanX = Math.ceil((this.vpW * 0.5) / tileW + 0.6);
-    const halfSpanY = Math.ceil((this.vpH * 0.5) / tileH + 0.6);
-    const oxList = [];
-    const oyList = [];
-    for (let tx = -halfSpanX; tx <= halfSpanX; tx++) oxList.push(tx * tileW);
-    for (let ty = -halfSpanY; ty <= halfSpanY; ty++) oyList.push(ty * tileH);
-    return { oxList, oyList, tileW, tileH };
-  }
-
   render(analyzer, selectedInfo = null) {
     this._updateCameraSmooth();
     this.animTime += 0.025;
@@ -242,34 +214,42 @@ export class PixelRenderer {
     const eng = this.engine;
     const W = eng.worldW;
     const H = eng.worldH;
-    const halfW = W * 0.5;
-    const halfH = H * 0.5;
     const scale = this.getScale();
     const lightMode = this.options.lightMode;
 
     ctx.save();
     ctx.scale(this.dpr, this.dpr);
 
-    const { oxList, oyList, tileW, tileH } = this._getVisibleTileOffsets(W, H, scale);
+    // 1. Quiet Studio Void outside the bounded biosphere dish
+    ctx.fillStyle = lightMode ? '#E8EBF0' : '#04060A';
+    ctx.fillRect(0, 0, this.vpW, this.vpH);
 
-    // 1. Environmental Fields Substrate (tiled seamlessly)
+    const vpCX = this.vpW * 0.5;
+    const vpCY = this.vpH * 0.5;
+    const camX = this.camX;
+    const camY = this.camY;
+
+    // Habitat screen rect (SINGLE real bounded world — zero repetition!)
+    const wx0 = vpCX + (0 - camX) * scale;
+    const wy0 = vpCY + (0 - camY) * scale;
+    const ww = W * scale;
+    const wh = H * scale;
+    const dishR = Math.min(20, Math.max(6, scale * 4.5));
+
+    // Clip cleanly inside the rounded habitat dish
+    ctx.save();
+    roundedRectPath(ctx, wx0, wy0, ww, wh, dishR);
+    ctx.clip();
+
+    // 2. Environmental Fields Substrate
     if (this.options.showFields) {
       this._updateFieldTexture();
-      const ox = this.vpW * 0.5 - this.camX * scale;
-      const oy = this.vpH * 0.5 - this.camY * scale;
-      const startX = ((ox % tileW) + tileW) % tileW - tileW;
-      const startY = ((oy % tileH) + tileH) % tileH - tileH;
-
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'low';
-      for (let ty = startY; ty < this.vpH + tileH; ty += tileH) {
-        for (let tx = startX; tx < this.vpW + tileW; tx += tileW) {
-          ctx.drawImage(this.fieldCanvas, tx, ty, tileW + 1, tileH + 1);
-        }
-      }
+      ctx.drawImage(this.fieldCanvas, wx0, wy0, ww, wh);
     } else {
       ctx.fillStyle = lightMode ? '#F4F5F8' : '#07090F';
-      ctx.fillRect(0, 0, this.vpW, this.vpH);
+      ctx.fillRect(wx0, wy0, ww, wh);
     }
 
     // Subtle scientific calibration grid when zoomed in
@@ -280,185 +260,130 @@ export class PixelRenderer {
         : `rgba(255, 255, 255, ${gridAlpha})`;
       ctx.lineWidth = 1;
       const step = 12 * scale;
-      const ox = ((this.vpW * 0.5 - this.camX * scale) % step + step) % step;
-      const oy = ((this.vpH * 0.5 - this.camY * scale) % step + step) % step;
+      const startX = wx0 + Math.max(0, Math.floor((0 - wx0) / step)) * step;
+      const startY = wy0 + Math.max(0, Math.floor((0 - wy0) / step)) * step;
+      const endX = Math.min(this.vpW, wx0 + ww);
+      const endY = Math.min(this.vpH, wy0 + wh);
       ctx.beginPath();
-      for (let x = ox; x < this.vpW; x += step) {
+      for (let x = startX; x < endX; x += step) {
         const px = Math.round(x) + 0.5;
-        ctx.moveTo(px, 0);
-        ctx.lineTo(px, this.vpH);
+        ctx.moveTo(px, Math.max(0, wy0));
+        ctx.lineTo(px, endY);
       }
-      for (let y = oy; y < this.vpH; y += step) {
+      for (let y = startY; y < endY; y += step) {
         const py = Math.round(y) + 0.5;
-        ctx.moveTo(0, py);
-        ctx.lineTo(this.vpW, py);
+        ctx.moveTo(Math.max(0, wx0), py);
+        ctx.lineTo(endX, py);
       }
       ctx.stroke();
     }
 
-    const vpCX = this.vpW * 0.5;
-    const vpCY = this.vpH * 0.5;
-    const camX = this.camX;
-    const camY = this.camY;
     const margin = 24;
 
-    // 2. Soft Bioluminescent Aura behind multicellular (bonded) cells
+    // 3. Soft 12-Hue Bioluminescent Aura behind multicellular (bonded) cells
     const sprites = lightMode ? this.glowSprites.light : this.glowSprites.dark;
-    const auraSize = Math.max(12, scale * 5.2);
+    const auraSize = Math.max(11, scale * 5.0);
     const halfAura = auraSize * 0.5;
 
     for (let i = 0; i < MAX_CELLS; i++) {
       if (!eng.alive[i] || eng.bondCount[i] === 0) continue;
-
-      let dx = eng.x[i] - camX;
-      let dy = eng.y[i] - camY;
-      if (dx > halfW) dx -= W;
-      else if (dx < -halfW) dx += W;
-      if (dy > halfH) dy -= H;
-      else if (dy < -halfH) dy += H;
-
-      const baseSx = vpCX + dx * scale;
-      const baseSy = vpCY + dy * scale;
-
-      // Pick exact 12-hue bioluminescent aura matching this cell's evolved pigment & role
-      const sprite = sprites[eng.getCellHueBucket(i)];
-
-      for (let ty = 0; ty < oyList.length; ty++) {
-        const sy = baseSy + oyList[ty];
-        if (sy < -halfAura || sy > this.vpH + halfAura) continue;
-        for (let tx = 0; tx < oxList.length; tx++) {
-          const sx = baseSx + oxList[tx];
-          if (sx < -halfAura || sx > this.vpW + halfAura) continue;
-          ctx.drawImage(sprite, sx - halfAura, sy - halfAura, auraSize, auraSize);
-        }
-      }
+      const sx = vpCX + (eng.x[i] - camX) * scale;
+      const sy = vpCY + (eng.y[i] - camY) * scale;
+      if (sx < -halfAura || sx > this.vpW + halfAura || sy < -halfAura || sy > this.vpH + halfAura) continue;
+      ctx.drawImage(sprites[eng.getCellHueBucket(i)], sx - halfAura, sy - halfAura, auraSize, auraSize);
     }
 
-    // 3. Optional Emergent Macro-Body Contour Halos
+    // 4. Optional Emergent Macro-Body Contour Halos
     if (this.options.showHalos && analyzer?.latest?.topAssemblies) {
       const bodies = analyzer.latest.topAssemblies;
       ctx.lineWidth = 1;
       ctx.setLineDash([3, 3]);
       for (let k = 0; k < bodies.length; k++) {
         const b = bodies[k];
-        let dx = b.cx - camX;
-        let dy = b.cy - camY;
-        if (dx > halfW) dx -= W;
-        else if (dx < -halfW) dx += W;
-        if (dy > halfH) dy -= H;
-        else if (dy < -halfH) dy += H;
-
-        const baseSx = vpCX + dx * scale;
-        const baseSy = vpCY + dy * scale;
+        const sx = vpCX + (b.cx - camX) * scale;
+        const sy = vpCY + (b.cy - camY) * scale;
         const sr = b.radius * scale;
-        const isSymbio = b.distinctRoles >= 2;
-        ctx.strokeStyle = lightMode
-          ? (isSymbio ? 'rgba(15, 23, 42, 0.30)' : 'rgba(15, 23, 42, 0.14)')
-          : (isSymbio ? 'rgba(255, 255, 255, 0.30)' : 'rgba(255, 255, 255, 0.12)');
-
-        for (let ty = 0; ty < oyList.length; ty++) {
-          const sy = baseSy + oyList[ty];
-          if (sy < -sr || sy > this.vpH + sr) continue;
-          for (let tx = 0; tx < oxList.length; tx++) {
-            const sx = baseSx + oxList[tx];
-            if (sx < -sr || sx > this.vpW + sr) continue;
-            ctx.beginPath();
-            ctx.arc(sx, sy, sr, 0, Math.PI * 2);
-            ctx.stroke();
-          }
-        }
+        if (sx < -sr || sx > this.vpW + sr || sy < -sr || sy > this.vpH + sr) continue;
+        ctx.strokeStyle = b.hasBrain
+          ? (lightMode ? 'rgba(191, 90, 242, 0.55)' : 'rgba(218, 130, 255, 0.52)')
+          : (lightMode ? 'rgba(15, 23, 42, 0.22)' : 'rgba(255, 255, 255, 0.22)');
+        ctx.beginPath();
+        ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+        ctx.stroke();
       }
       ctx.setLineDash([]);
     }
 
-    // 4. Delicate Kinetic Motion Trails for fast motile & predatory cells
+    // 5. Kinetic Motion Trails for fast swimming / predatory cells
     ctx.lineWidth = Math.max(1, scale * 0.42);
     ctx.lineCap = 'square';
     for (let i = 0; i < MAX_CELLS; i++) {
       if (!eng.alive[i]) continue;
       const spd2 = eng.vx[i] * eng.vx[i] + eng.vy[i] * eng.vy[i];
       if (spd2 < 14) continue;
-
-      let dx = eng.x[i] - camX;
-      let dy = eng.y[i] - camY;
-      if (dx > halfW) dx -= W;
-      else if (dx < -halfW) dx += W;
-      if (dy > halfH) dy -= H;
-      else if (dy < -halfH) dy += H;
-
-      const baseSx = vpCX + dx * scale;
-      const baseSy = vpCY + dy * scale;
-      const tailX = -eng.vx[i] * 0.16 * scale;
-      const tailY = -eng.vy[i] * 0.16 * scale;
-
+      const sx = vpCX + (eng.x[i] - camX) * scale;
+      const sy = vpCY + (eng.y[i] - camY) * scale;
+      if (sx < -margin || sx > this.vpW + margin || sy < -margin || sy > this.vpH + margin) continue;
       const rgb = eng.getCellRGB(i, lightMode);
       const alpha = Math.min(0.32, (Math.sqrt(spd2) - 3.5) * 0.032);
       ctx.strokeStyle = `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${alpha.toFixed(2)})`;
-
-      for (let ty = 0; ty < oyList.length; ty++) {
-        const sy = baseSy + oyList[ty];
-        if (sy < -margin || sy > this.vpH + margin) continue;
-        for (let tx = 0; tx < oxList.length; tx++) {
-          const sx = baseSx + oxList[tx];
-          if (sx < -margin || sx > this.vpW + margin) continue;
-          ctx.beginPath();
-          ctx.moveTo(sx, sy);
-          ctx.lineTo(sx + tailX, sy + tailY);
-          ctx.stroke();
-        }
-      }
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(sx - eng.vx[i] * 0.16 * scale, sy - eng.vy[i] * 0.16 * scale);
+      ctx.stroke();
     }
 
-    // 5. Color-Tinted Physical Bond Filaments + Live Energy Transfer Pulses (batched by 12 hue buckets)
+    // 6. Color-Tinted Bond Filaments + Live Bioelectric Neural Sparks + Umbilical Cords
     if (this.options.showBonds) {
       ctx.lineWidth = Math.max(1.1, Math.min(2.3, scale * 0.25));
       const buckets = Array.from({ length: 12 }, () => []);
-      const pulseDots = [];
+      const energyPulses = [];
+      const neuralSparks = [];
+      const umbilicalSegs = [];
       const phase = this.animTime % 1;
+      const neuralPhase = (this.animTime * 2.4) % 1;
 
       for (let i = 0; i < MAX_CELLS; i++) {
         if (!eng.alive[i] || eng.bondCount[i] === 0) continue;
+        const sxi = vpCX + (eng.x[i] - camX) * scale;
+        const syi = vpCY + (eng.y[i] - camY) * scale;
+        if (sxi < -margin || sxi > this.vpW + margin || syi < -margin || syi > this.vpH + margin) continue;
 
-        let dxi = eng.x[i] - camX;
-        let dyi = eng.y[i] - camY;
-        if (dxi > halfW) dxi -= W;
-        else if (dxi < -halfW) dxi += W;
-        if (dyi > halfH) dyi -= H;
-        else if (dyi < -halfH) dyi += H;
-
-        const baseSx = vpCX + dxi * scale;
-        const baseSy = vpCY + dyi * scale;
         const base = i * MAX_BONDS;
-        const hueB = eng.getCellHueBucket(i);
-        const segs = buckets[hueB];
+        const segs = buckets[eng.getCellHueBucket(i)];
+        const ti = eng.type[i];
 
         for (let b = 0; b < MAX_BONDS; b++) {
           const j = eng.bondPeer[base + b];
           if (j < 0 || j <= i || !eng.alive[j]) continue;
 
-          let bdx = eng.x[j] - eng.x[i];
-          let bdy = eng.y[j] - eng.y[i];
-          if (bdx > halfW) bdx -= W;
-          else if (bdx < -halfW) bdx += W;
-          if (bdy > halfH) bdy -= H;
-          else if (bdy < -halfH) bdy += H;
+          const sxj = vpCX + (eng.x[j] - camX) * scale;
+          const syj = vpCY + (eng.y[j] - camY) * scale;
+          const isUmbilical = eng.umbilicalParent[i] === j || eng.umbilicalParent[j] === i;
 
-          const sbdx = bdx * scale;
-          const sbdy = bdy * scale;
-          const eDiff = eng.energy[i] - eng.energy[j];
-          const showPulse = scale >= 3.0 && Math.abs(eDiff) > 0.09;
+          if (isUmbilical) {
+            umbilicalSegs.push(sxi, syi, sxj, syj);
+          } else {
+            segs.push(sxi, syi, sxj, syj);
+          }
 
-          for (let ty = 0; ty < oyList.length; ty++) {
-            const sy = baseSy + oyList[ty];
-            if (sy < -margin || sy > this.vpH + margin) continue;
-            for (let tx = 0; tx < oxList.length; tx++) {
-              const sx = baseSx + oxList[tx];
-              if (sx < -margin || sx > this.vpW + margin) continue;
-              segs.push(sx, sy, sx + sbdx, sy + sbdy);
-              if (showPulse) {
-                const t = eDiff > 0 ? phase : 1 - phase;
-                pulseDots.push(sx + sbdx * t, sy + sbdy * t);
-              }
+          // Live bioelectric neural spark traveling out from active Sensor/Neuron!
+          const tj = eng.type[j];
+          if ((ti === T_SENSOR || ti === T_NEURON) && Math.abs(eng.sigA[i]) > 0.28) {
+            neuralSparks.push(
+              sxi + (sxj - sxi) * neuralPhase,
+              syi + (syj - syi) * neuralPhase
+            );
+          } else if ((tj === T_SENSOR || tj === T_NEURON) && Math.abs(eng.sigA[j]) > 0.28) {
+            neuralSparks.push(
+              sxj + (sxi - sxj) * neuralPhase,
+              syj + (syi - syj) * neuralPhase
+            );
+          } else if (scale >= 2.8) {
+            const eDiff = eng.energy[i] - eng.energy[j];
+            if (Math.abs(eDiff) > 0.1) {
+              const t = eDiff > 0 ? phase : 1 - phase;
+              energyPulses.push(sxi + (sxj - sxi) * t, syi + (syj - syi) * t);
             }
           }
         }
@@ -477,18 +402,40 @@ export class PixelRenderer {
         ctx.stroke();
       }
 
-      // Render crisp energy transfer micro-pulses traveling along symbiotic bonds
-      if (pulseDots.length > 0) {
-        const dotSz = Math.max(1.5, Math.min(3, scale * 0.34));
-        const halfDot = dotSz * 0.5;
-        ctx.fillStyle = lightMode ? 'rgba(0, 113, 227, 0.82)' : 'rgba(255, 255, 255, 0.90)';
-        for (let k = 0; k < pulseDots.length; k += 2) {
-          ctx.fillRect(pulseDots[k] - halfDot, pulseDots[k + 1] - halfDot, dotSz, dotSz);
+      // Highlight active umbilical assembly cords (parent Spore feeding growing embryo!)
+      if (umbilicalSegs.length > 0) {
+        ctx.strokeStyle = lightMode ? 'rgba(255, 55, 95, 0.85)' : 'rgba(255, 110, 150, 0.90)';
+        ctx.setLineDash([2, 2]);
+        ctx.beginPath();
+        for (let k = 0; k < umbilicalSegs.length; k += 4) {
+          ctx.moveTo(umbilicalSegs[k], umbilicalSegs[k + 1]);
+          ctx.lineTo(umbilicalSegs[k + 2], umbilicalSegs[k + 3]);
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      if (energyPulses.length > 0) {
+        const dotSz = Math.max(1.5, Math.min(2.8, scale * 0.32));
+        const hd = dotSz * 0.5;
+        ctx.fillStyle = lightMode ? 'rgba(0, 113, 227, 0.78)' : 'rgba(255, 255, 255, 0.85)';
+        for (let k = 0; k < energyPulses.length; k += 2) {
+          ctx.fillRect(energyPulses[k] - hd, energyPulses[k + 1] - hd, dotSz, dotSz);
+        }
+      }
+
+      // Vivid violet-white bioelectric neural sparks!
+      if (neuralSparks.length > 0) {
+        const dotSz = Math.max(2, Math.min(3.5, scale * 0.42));
+        const hd = dotSz * 0.5;
+        ctx.fillStyle = lightMode ? '#9333EA' : '#F5D0FE';
+        for (let k = 0; k < neuralSparks.length; k += 2) {
+          ctx.fillRect(neuralSparks[k] - hd, neuralSparks[k + 1] - hd, dotSz, dotSz);
         }
       }
     }
 
-    // 6. Crisp Living Pixel Cells (sharp pixel jewels with energy luminance)
+    // 7. Crisp Living Pixel Cells
     const pixelSize = Math.max(2, Math.round(scale * 1.56));
     const halfPx = pixelSize * 0.5;
     const drawInnerCore = pixelSize >= 5;
@@ -497,20 +444,13 @@ export class PixelRenderer {
 
     for (let i = 0; i < MAX_CELLS; i++) {
       if (!eng.alive[i]) continue;
-
-      let dx = eng.x[i] - camX;
-      let dy = eng.y[i] - camY;
-      if (dx > halfW) dx -= W;
-      else if (dx < -halfW) dx += W;
-      if (dy > halfH) dy -= H;
-      else if (dy < -halfH) dy += H;
-
-      const baseSx = vpCX + dx * scale;
-      const baseSy = vpCY + dy * scale;
+      const sx = vpCX + (eng.x[i] - camX) * scale;
+      const sy = vpCY + (eng.y[i] - camY) * scale;
+      if (sx < -pixelSize || sx > this.vpW + pixelSize || sy < -pixelSize || sy > this.vpH + pixelSize) continue;
 
       const rgb = eng.getCellRGB(i, lightMode);
       const bondedBoost = eng.bondCount[i] > 0 ? 1.07 : 0.96;
-      const eNorm = Math.max(0.42, Math.min(1.22, (0.58 + eng.energy[i] * 0.44) * bondedBoost));
+      const eNorm = Math.max(0.42, Math.min(1.22, (0.58 + eng.energy[i] * 0.40) * bondedBoost));
       const fl = eng.flash[i];
 
       let r = rgb[0] * eNorm + fl * 98;
@@ -520,36 +460,24 @@ export class PixelRenderer {
       if (g > 255) g = 255;
       if (b > 255) b = 255;
 
-      const fillCol = `rgb(${r | 0},${g | 0},${b | 0})`;
-      const hasCore = drawInnerCore && eng.energy[i] > 0.68;
-      const coreCol = hasCore
-        ? `rgba(255,255,255,${Math.min(0.68, (eng.energy[i] - 0.55) * 0.72).toFixed(2)})`
-        : null;
+      const rx = Math.round(sx - halfPx);
+      const ry = Math.round(sy - halfPx);
+      ctx.fillStyle = `rgb(${r | 0},${g | 0},${b | 0})`;
+      ctx.fillRect(rx, ry, pixelSize, pixelSize);
 
-      for (let ty = 0; ty < oyList.length; ty++) {
-        const sy = baseSy + oyList[ty];
-        if (sy < -pixelSize || sy > this.vpH + pixelSize) continue;
-        for (let tx = 0; tx < oxList.length; tx++) {
-          const sx = baseSx + oxList[tx];
-          if (sx < -pixelSize || sx > this.vpW + pixelSize) continue;
-          const rx = Math.round(sx - halfPx);
-          const ry = Math.round(sy - halfPx);
-          ctx.fillStyle = fillCol;
-          ctx.fillRect(rx, ry, pixelSize, pixelSize);
-          if (hasCore) {
-            ctx.fillStyle = coreCol;
-            ctx.fillRect(
-              Math.round(rx + halfPx - coreHalf),
-              Math.round(ry + halfPx - coreHalf),
-              coreSize,
-              coreSize
-            );
-          }
-        }
+      if (drawInnerCore && eng.energy[i] > 0.68) {
+        const coreAlpha = Math.min(0.68, (eng.energy[i] - 0.55) * 0.65);
+        ctx.fillStyle = `rgba(255,255,255,${coreAlpha.toFixed(2)})`;
+        ctx.fillRect(
+          Math.round(rx + halfPx - coreHalf),
+          Math.round(ry + halfPx - coreHalf),
+          coreSize,
+          coreSize
+        );
       }
     }
 
-    // 7. Precision Selection Viewfinder Brackets (for inspected emergent organism)
+    // 8. Selection Viewfinder Brackets
     if (selectedInfo && selectedInfo.cells && selectedInfo.cells.length > 0) {
       let minX = Infinity, maxX = -Infinity;
       let minY = Infinity, maxY = -Infinity;
@@ -558,14 +486,8 @@ export class PixelRenderer {
       for (let k = 0; k < selectedInfo.cells.length; k++) {
         const ci = selectedInfo.cells[k];
         if (!eng.alive[ci]) continue;
-        let dx = eng.x[ci] - camX;
-        let dy = eng.y[ci] - camY;
-        if (dx > halfW) dx -= W;
-        else if (dx < -halfW) dx += W;
-        if (dy > halfH) dy -= H;
-        else if (dy < -halfH) dy += H;
-        const sx = vpCX + dx * scale;
-        const sy = vpCY + dy * scale;
+        const sx = vpCX + (eng.x[ci] - camX) * scale;
+        const sy = vpCY + (eng.y[ci] - camY) * scale;
         if (sx < minX) minX = sx;
         if (sx > maxX) maxX = sx;
         if (sy < minY) minY = sy;
@@ -577,8 +499,8 @@ export class PixelRenderer {
         const pad = Math.max(10, pixelSize * 1.4);
         const rx = minX - pad;
         const ry = minY - pad;
-        const rw = (maxX - minX) + pad * 2;
-        const rh = (maxY - minY) + pad * 2;
+        const rw = maxX - minX + pad * 2;
+        const rh = maxY - minY + pad * 2;
         const brk = Math.min(11, Math.max(6, Math.min(rw, rh) * 0.25));
 
         ctx.strokeStyle = lightMode ? '#0071E3' : '#64D2FF';
@@ -592,7 +514,15 @@ export class PixelRenderer {
       }
     }
 
-    // 8. Tactile Hairline Brush Cursor (desktop mouse hover)
+    ctx.restore(); // End habitat dish clip
+
+    // 9. Crisp Apple-Style Hairline Petri-Dish Habitat Frame
+    roundedRectPath(ctx, wx0, wy0, ww, wh, dishR);
+    ctx.strokeStyle = lightMode ? 'rgba(15, 23, 42, 0.14)' : 'rgba(255, 255, 255, 0.13)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // 10. Brush Cursor
     if (this.pointer.active && this.pointer.tool !== 'inspect') {
       const rPx = this.pointer.radiusWorld * scale;
       let stroke = lightMode ? 'rgba(15,23,42,0.4)' : 'rgba(255,255,255,0.42)';
@@ -611,7 +541,7 @@ export class PixelRenderer {
     ctx.restore();
   }
 
-  // Magnified square microscope preview for the Inspector panel (Retina-crisp)
+  // Magnified square microscope preview for the Inspector panel (Retina-crisp + neural sparks!)
   renderOrganismPreview(previewCanvas, selectedInfo) {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const rect = previewCanvas.getBoundingClientRect();
@@ -646,30 +576,17 @@ export class PixelRenderer {
       return;
     }
 
-    const W = eng.worldW;
-    const H = eng.worldH;
-    const halfW = W * 0.5;
-    const halfH = H * 0.5;
-    const ref = cells[0];
-    const rx = eng.x[ref];
-    const ry = eng.y[ref];
-
-    const coords = new Map();
     let minX = Infinity, maxX = -Infinity;
     let minY = Infinity, maxY = -Infinity;
+    const cellSet = new Set(cells);
 
     for (const ci of cells) {
-      let dx = eng.x[ci] - rx;
-      let dy = eng.y[ci] - ry;
-      if (dx > halfW) dx -= W;
-      else if (dx < -halfW) dx += W;
-      if (dy > halfH) dy -= H;
-      else if (dy < -halfH) dy += H;
-      coords.set(ci, [dx, dy]);
-      if (dx < minX) minX = dx;
-      if (dx > maxX) maxX = dx;
-      if (dy < minY) minY = dy;
-      if (dy > maxY) maxY = dy;
+      const x = eng.x[ci];
+      const y = eng.y[ci];
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
     }
 
     const span = Math.max(8, maxX - minX + 5, maxY - minY + 5);
@@ -677,7 +594,7 @@ export class PixelRenderer {
     const cx = (minX + maxX) * 0.5;
     const cy = (minY + maxY) * 0.5;
 
-    // Subtle reticle crosshair
+    // Crosshair
     pctx.strokeStyle = lightMode ? 'rgba(15,23,42,0.06)' : 'rgba(255,255,255,0.06)';
     pctx.lineWidth = 1;
     pctx.beginPath();
@@ -685,37 +602,47 @@ export class PixelRenderer {
     pctx.moveTo(0, h * 0.5); pctx.lineTo(w, h * 0.5);
     pctx.stroke();
 
-    // Bonds
-    pctx.strokeStyle = lightMode ? 'rgba(15,23,42,0.38)' : 'rgba(218,232,255,0.46)';
+    // Bonds + umbilical cords
     pctx.lineWidth = Math.max(1.5, scale * 0.18);
-    pctx.beginPath();
+    const neuralPhase = (this.animTime * 2.4) % 1;
     for (const ci of cells) {
-      const [x1, y1] = coords.get(ci);
+      const x1 = w * 0.5 + (eng.x[ci] - cx) * scale;
+      const y1 = h * 0.5 + (eng.y[ci] - cy) * scale;
       const base = ci * MAX_BONDS;
       for (let b = 0; b < MAX_BONDS; b++) {
         const peer = eng.bondPeer[base + b];
-        if (peer >= 0 && peer > ci && coords.has(peer)) {
-          const [x2, y2] = coords.get(peer);
-          pctx.moveTo(w * 0.5 + (x1 - cx) * scale, h * 0.5 + (y1 - cy) * scale);
-          pctx.lineTo(w * 0.5 + (x2 - cx) * scale, h * 0.5 + (y2 - cy) * scale);
+        if (peer >= 0 && peer > ci && cellSet.has(peer)) {
+          const x2 = w * 0.5 + (eng.x[peer] - cx) * scale;
+          const y2 = h * 0.5 + (eng.y[peer] - cy) * scale;
+          const isUmb = eng.umbilicalParent[ci] === peer || eng.umbilicalParent[peer] === ci;
+          pctx.strokeStyle = isUmb
+            ? '#FF375F'
+            : (lightMode ? this.bondColors.light : this.bondColors.dark)[eng.getCellHueBucket(ci)];
+          pctx.beginPath();
+          pctx.moveTo(x1, y1);
+          pctx.lineTo(x2, y2);
+          pctx.stroke();
+
+          if ((eng.type[ci] === T_NEURON || eng.type[ci] === T_SENSOR) && Math.abs(eng.sigA[ci]) > 0.25) {
+            pctx.fillStyle = '#F5D0FE';
+            pctx.fillRect(x1 + (x2 - x1) * neuralPhase - 2, y1 + (y2 - y1) * neuralPhase - 2, 4, 4);
+          }
         }
       }
     }
-    pctx.stroke();
 
     // Pixel blocks
     const px = Math.max(6, Math.round(scale * 1.45));
     const hpx = px * 0.5;
     for (const ci of cells) {
-      const [x1, y1] = coords.get(ci);
-      const sx = Math.round(w * 0.5 + (x1 - cx) * scale - hpx);
-      const sy = Math.round(h * 0.5 + (y1 - cy) * scale - hpx);
+      const sx = Math.round(w * 0.5 + (eng.x[ci] - cx) * scale - hpx);
+      const sy = Math.round(h * 0.5 + (eng.y[ci] - cy) * scale - hpx);
       const rgb = eng.getCellRGB(ci, lightMode);
       pctx.fillStyle = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
       pctx.fillRect(sx, sy, px, px);
 
       const inner = Math.max(2, Math.round(px * 0.36));
-      pctx.fillStyle = `rgba(255,255,255,${Math.min(0.65, eng.energy[ci] * 0.42)})`;
+      pctx.fillStyle = `rgba(255,255,255,${Math.min(0.68, eng.energy[ci] * 0.40)})`;
       pctx.fillRect(
         Math.round(sx + hpx - inner * 0.5),
         Math.round(sy + hpx - inner * 0.5),
@@ -725,6 +652,17 @@ export class PixelRenderer {
     }
     pctx.restore();
   }
+}
+
+function roundedRectPath(ctx, x, y, w, h, r) {
+  const rr = Math.min(r, w * 0.5, h * 0.5);
+  ctx.beginPath();
+  ctx.moveTo(x + rr, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rr);
+  ctx.arcTo(x + w, y + h, x, y + h, rr);
+  ctx.arcTo(x, y + h, x, y, rr);
+  ctx.arcTo(x, y, x + w, y, rr);
+  ctx.closePath();
 }
 
 function hueToRgb(h, s, l) {

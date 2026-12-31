@@ -701,6 +701,50 @@ body.theme-light .menu-overlay {
   gap: 6px 12px;
 }
 
+.atom-legend-3x3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px 8px;
+}
+
+.atom-chip {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--ink-2);
+  padding: 3px 5px;
+  border-radius: 7px;
+  background: var(--surface-2);
+}
+
+.atom-chip strong {
+  margin-left: auto;
+  font-weight: 600;
+  color: var(--ink-1);
+  font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
+}
+
+.org-atoms-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 11px;
+}
+
+.org-atom-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--ink-1);
+  background: var(--surface-2);
+  padding: 3px 8px;
+  border-radius: var(--radius-pill);
+  font-variant-numeric: tabular-nums;
+}
+
 .role-legend.compact { margin-bottom: 12px; }
 
 .legend-cell {
@@ -987,24 +1031,25 @@ input[type="range"]::-moz-range-thumb {
 .ios-switch input:checked + .switch-track { background: var(--photo); }
 .ios-switch input:checked + .switch-track::before { transform: translateX(16px); }
 
-/* 4x4 Interactive Chemistry Matrix */
-.matrix-wrap { display: grid; grid-template-columns: 28px repeat(4, 1fr); gap: 5px; align-items: center; }
-.mat-head { display: flex; align-items: center; justify-content: center; height: 22px; }
-.mat-head .dot { width: 9px; height: 9px; border-radius: 2.5px; }
+/* 9x9 Compact Interactive Chemistry Matrix */
+.matrix-wrap { display: grid; grid-template-columns: 18px repeat(9, 1fr); gap: 3px; align-items: center; }
+.mat-head { display: flex; align-items: center; justify-content: center; height: 18px; }
+.mat-head .dot { width: 8px; height: 8px; border-radius: 2px; }
 .mat-cell {
-  height: 36px;
-  border-radius: 9px;
+  height: 24px;
+  border-radius: 5px;
   border: 0.5px solid var(--border);
   font-family: inherit;
-  font-size: 11px;
+  font-size: 9px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--ink-1);
+  padding: 0;
   cursor: pointer;
   transition: transform 0.12s var(--ease-spring), filter 0.12s ease;
 }
-.mat-cell:hover { transform: scale(1.04); filter: brightness(1.12); }
-.mat-cell:active { transform: scale(0.96); }
+.mat-cell:hover { transform: scale(1.12); filter: brightness(1.18); z-index: 2; }
+.mat-cell:active { transform: scale(0.94); }
 
 /* Organism Microscope Inspector */
 .empty-state { text-align: center; padding: 20px 8px; display: flex; flex-direction: column; align-items: center; gap: 8px; }
@@ -1016,6 +1061,10 @@ input[type="range"]::-moz-range-thumb {
 .microscope-badges { position: absolute; top: 8px; left: 8px; display: flex; gap: 5px; flex-wrap: wrap; }
 .micro-tag { font-size: 10.5px; font-weight: 600; padding: 2px 7px; border-radius: var(--radius-pill); background: rgba(12, 15, 22, 0.76); backdrop-filter: blur(8px); color: rgba(255, 255, 255, 0.92); border: 0.5px solid rgba(255, 255, 255, 0.14); }
 .micro-tag.symbio { color: #30D158; }
+.micro-tag.brain { color: #E879F9; }
+.micro-tag.armor { color: #818CF8; }
+.micro-tag.jaw { color: #FF5E57; }
+.micro-tag.embryo { color: #FF375F; }
 .micro-tag.chimera { color: #5AC8FA; }
 .org-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
 .org-title { font-size: 14px; font-weight: 600; letter-spacing: -0.015em; }

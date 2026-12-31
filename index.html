@@ -176,23 +176,16 @@
             <span class="subtle-badge" id="ins-gen">Gen 1</span>
           </div>
 
-          <div class="role-bar" id="ins-role-bar" aria-label="细胞角色比例">
-            <span class="role-seg photo" id="bar-photo" style="width:25%"></span>
-            <span class="role-seg motile" id="bar-motile" style="width:25%"></span>
-            <span class="role-seg shield" id="bar-shield" style="width:25%"></span>
-            <span class="role-seg consume" id="bar-consume" style="width:25%"></span>
-          </div>
-
-          <div class="role-legend">
-            <div class="legend-cell"><i class="dot photo"></i><span>光合</span><strong id="leg-photo">25%</strong></div>
-            <div class="legend-cell"><i class="dot motile"></i><span>趋动</span><strong id="leg-motile">25%</strong></div>
-            <div class="legend-cell"><i class="dot shield"></i><span>护膜</span><strong id="leg-shield">25%</strong></div>
-            <div class="legend-cell"><i class="dot consume"></i><span>捕食</span><strong id="leg-consume">25%</strong></div>
-          </div>
+          <div class="role-bar" id="ins-role-bar" aria-label="9种原子细胞比例"></div>
+          <div class="atom-legend-3x3" id="ins-atom-legend"></div>
 
           <div class="hairline-h"></div>
 
           <div class="stat-grid-3">
+            <div class="stat-box">
+              <span class="stat-k">有脑生命体</span>
+              <span class="stat-v" id="ins-brains">0</span>
+            </div>
             <div class="stat-box">
               <span class="stat-k">分工共生体</span>
               <span class="stat-v" id="ins-symbio">0</span>
@@ -200,10 +193,6 @@
             <div class="stat-box">
               <span class="stat-k">活跃连接键</span>
               <span class="stat-v" id="ins-bonds">0</span>
-            </div>
-            <div class="stat-box">
-              <span class="stat-k">平均能量</span>
-              <span class="stat-v" id="ins-energy">0.00</span>
             </div>
           </div>
 
@@ -384,9 +373,9 @@
               <span class="hint-caption">点击单元格步进</span>
             </div>
             <p class="helper-text">
-              行角色对列角色的吸引（蓝）或排斥（红）。非对称力无需硬编码推进器，即可在像素群中自发涌现游动、追逐与包覆。
+              9 种原子细胞间的非对称吸引（蓝）或排斥（红）。点击单元格微调，自由探索不同物理法则下的涌现器官与大脑。
             </p>
-            <div class="matrix-wrap" id="chem-matrix"></div>
+            <div class="matrix-wrap matrix-9x9" id="chem-matrix"></div>
             <div class="btn-row">
               <button class="apple-btn secondary" id="btn-chem-random">随机化学法则</button>
               <button class="apple-btn ghost" id="btn-chem-default">恢复默认</button>
@@ -435,25 +424,14 @@
               <button class="apple-btn small secondary" id="btn-follow-org">追踪</button>
             </div>
 
-            <div class="role-bar" id="org-role-bar">
-              <span class="role-seg photo" id="org-bar-photo"></span>
-              <span class="role-seg motile" id="org-bar-motile"></span>
-              <span class="role-seg shield" id="org-bar-shield"></span>
-              <span class="role-seg consume" id="org-bar-consume"></span>
-            </div>
-
-            <div class="role-legend compact">
-              <div class="legend-cell"><i class="dot photo"></i><span>光合</span><strong id="org-r0">0%</strong></div>
-              <div class="legend-cell"><i class="dot motile"></i><span>趋动</span><strong id="org-r1">0%</strong></div>
-              <div class="legend-cell"><i class="dot shield"></i><span>护膜</span><strong id="org-r2">0%</strong></div>
-              <div class="legend-cell"><i class="dot consume"></i><span>捕食</span><strong id="org-r3">0%</strong></div>
-            </div>
+            <div class="role-bar" id="org-role-bar"></div>
+            <div class="org-atoms-grid" id="org-atoms-grid"></div>
 
             <div class="stat-grid-2">
               <div class="stat-box"><span class="stat-k">最高演化代数</span><span class="stat-v" id="org-gen">1</span></div>
               <div class="stat-box"><span class="stat-k">总能量储备</span><span class="stat-v" id="org-energy">0.0</span></div>
+              <div class="stat-box"><span class="stat-k">神经活跃度</span><span class="stat-v" id="org-neural">0%</span></div>
               <div class="stat-box"><span class="stat-k">细胞粘附倾向</span><span class="stat-v" id="org-adh">0%</span></div>
-              <div class="stat-box"><span class="stat-k">分裂分化概率</span><span class="stat-v" id="org-diff">0%</span></div>
             </div>
 
             <div class="btn-row">

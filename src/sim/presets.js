@@ -1,35 +1,122 @@
-// Environmental pressure regimes and default biophysical interaction chemistry.
-// No creatures or species are hardcoded here — only physical laws & environments.
+// 9 Atomic Cell Primitives (3x3 Periodic Table of Living Pixels)
+// Zero hardcoded organisms — complex membranes, fangs, guts, brains & visible embryo assembly emerge.
 
-export const ROLES = [
-  { id: 'photo', name: '光合', en: 'Photo', color: '#30D158', rgb: [48, 209, 88] },
-  { id: 'motile', name: '趋动', en: 'Motile', color: '#5AC8FA', rgb: [90, 200, 250] },
-  { id: 'shield', name: '护膜', en: 'Shield', color: '#7D7AFF', rgb: [125, 122, 255] },
-  { id: 'consume', name: '捕食', en: 'Consumer', color: '#FF5E57', rgb: [255, 94, 87] },
+export const ATOM_TYPES = [
+  {
+    id: 'photo',
+    idx: 0,
+    name: '光合',
+    en: 'Photo',
+    color: '#30D158',
+    hue: 142,
+    desc: '吸收光照转化为生命能量',
+  },
+  {
+    id: 'armor',
+    idx: 1,
+    name: '护膜',
+    en: 'Armor',
+    color: '#6366F1',
+    hue: 239,
+    desc: '94%强防御，侧向闭合自发形成保护细胞膜',
+  },
+  {
+    id: 'fang',
+    idx: 2,
+    name: '利齿',
+    en: 'Fang',
+    color: '#FF3B30',
+    hue: 3,
+    desc: '穿透装甲、咬断敌方键合并震出高浓度有机碎屑',
+  },
+  {
+    id: 'digest',
+    idx: 3,
+    name: '消化',
+    en: 'Digest',
+    color: '#FF9F0A',
+    hue: 36,
+    desc: '高效吞噬利齿震出的碎屑与有机质，转化为全身能量',
+  },
+  {
+    id: 'vault',
+    idx: 4,
+    name: '储囊',
+    en: 'Vault',
+    color: '#FFD60A',
+    hue: 50,
+    desc: '3.5倍超大容量能量心脏，持续均衡泵送各器官',
+  },
+  {
+    id: 'motor',
+    idx: 5,
+    name: '运动',
+    en: 'Motor',
+    color: '#32ADE6',
+    hue: 199,
+    desc: '受神经电信号驱动产生高速定向推进力',
+  },
+  {
+    id: 'sensor',
+    idx: 6,
+    name: '感应',
+    en: 'Sensor',
+    color: '#2DD4BF',
+    hue: 172,
+    desc: '远距探测光源、猎物与威胁，发出方向电脉冲',
+  },
+  {
+    id: 'neuron',
+    idx: 7,
+    name: '神经',
+    en: 'Neuron',
+    color: '#BF5AF2',
+    hue: 280,
+    desc: '整合电信号与短期记忆，键合涌现反射弧与大脑',
+  },
+  {
+    id: 'spore',
+    idx: 8,
+    name: '生殖',
+    en: 'Spore',
+    color: '#FF375F',
+    hue: 346,
+    desc: '育儿囊：通过脐带可见组装子代胚胎，成形后物理分离',
+  },
 ];
 
-// Default 4x4 asymmetric social force matrix M[actorRole][targetRole] in [-1, 1].
-// Positive = attraction, Negative = repulsion.
-// Notice: Shield forms cohesive lateral membranes wrapping around Photo cores;
-// Motile pushes off Photo/Shield creating emergent swimming; Consume hunts exposed Photo/Motile.
+export const ROLES = ATOM_TYPES;
+
+// Default 9x9 asymmetric social force matrix M[actorType][targetType] in [-1, 1].
+// Minimal biophysical affinities:
+// - Armor wraps internal organs & seals laterally with Armor -> spontaneous closed cell membranes
+// - Fang protrudes at front & chases non-kin while staying anchored beside Digest -> toothed jaws!
+// - Digest clusters behind Fang & beside Vault/Photo -> digestive gut
+// - Sensor & Neuron wire tightly together -> emergent ganglia / proto-brains
+// - Motor pushes off core -> emergent swimming propulsion
 export const DEFAULT_MATRIX = [
-  // target:  photo, motile, shield, consume
-  [ 0.34,  0.24,  0.38, -0.52], // photo: clusters into inner core, drawn inside shield membrane, flees consumer
-  [-0.36,  0.16, -0.18, -0.40], // motile: pushes against photo/shield (emergent tail propulsion!), flees consumer
-  [ 0.44,  0.10,  0.36,  0.14], // shield: wraps photo core & links laterally with shield -> spontaneous cell membrane!
-  [ 0.68,  0.42, -0.44, -0.22], // consume: hunts photo & motile, repelled by shield membrane & rival predators
+  // tgt:      Photo  Armor  Fang   Digest Vault  Motor  Sensor Neuron Spore
+  /* 0 Photo  */ [ 0.28,  0.40, -0.56, -0.22,  0.44,  0.18,  0.22,  0.26,  0.34],
+  /* 1 Armor  */ [ 0.48,  0.46,  0.16,  0.42,  0.48,  0.12,  0.26,  0.44,  0.38],
+  /* 2 Fang   */ [ 0.72, -0.18, -0.26,  0.46,  0.74,  0.38,  0.36,  0.28,  0.62],
+  /* 3 Digest */ [ 0.42,  0.36,  0.52,  0.22,  0.44,  0.22,  0.28,  0.30,  0.42],
+  /* 4 Vault  */ [ 0.44,  0.42, -0.48,  0.40,  0.22,  0.16,  0.24,  0.40,  0.48],
+  /* 5 Motor  */ [-0.34, -0.22, -0.32, -0.20, -0.28,  0.16,  0.16,  0.26, -0.16],
+  /* 6 Sensor */ [ 0.18,  0.24, -0.28,  0.20,  0.22,  0.18, -0.12,  0.48,  0.14],
+  /* 7 Neuron */ [ 0.26,  0.38, -0.30,  0.26,  0.38,  0.28,  0.50,  0.44,  0.32],
+  /* 8 Spore  */ [ 0.34,  0.34, -0.52,  0.36,  0.48,  0.10,  0.14,  0.30, -0.22],
 ];
 
 export const DEFAULT_CONFIG = {
-  worldW: 360,
-  worldH: 225,
-  solarFlux: 1.0,
-  solarDrift: 0.45,
-  stressLevel: 0.42,
-  mutationRate: 0.14,
-  energyShare: 0.52,
-  metabolicCost: 1.0,
-  forceScale: 1.0,
+  worldW: 440,
+  worldH: 300,
+  solarFlux: 1.12,
+  solarDrift: 0.42,
+  stressLevel: 0.40,
+  mutationRate: 0.18,
+  energyShare: 0.68,
+  metabolicCost: 0.92,
+  forceScale: 1.05,
   abiogenesis: true,
   presetId: 'vents',
 };
@@ -39,61 +126,61 @@ export const PRESETS = {
     id: 'vents',
     name: '原始热泉',
     en: 'Primordial Vents',
-    desc: '温和的移动光斑与局部热液压力，适合观察单细胞首次自组织为多细胞生命体。',
-    solarFlux: 1.08,
+    desc: '温和移动光斑与局部热液压力，适合观察原子细胞组装为带细胞膜、消化与育儿囊的多细胞体。',
+    solarFlux: 1.14,
     solarDrift: 0.42,
     stressLevel: 0.38,
-    mutationRate: 0.16,
-    energyShare: 0.62,
-    metabolicCost: 0.94,
+    mutationRate: 0.18,
+    energyShare: 0.68,
+    metabolicCost: 0.91,
     forceScale: 1.05,
     fieldPattern: 'vents',
-    seedCount: 480,
+    seedCount: 540,
   },
   tides: {
     id: 'tides',
     name: '潮汐光带',
     en: 'Photoperiod Tides',
-    desc: '周期扫过的光照带与暗区，强力筛选能够协同游动追光的共生体。',
-    solarFlux: 1.24,
+    desc: '周期扫过的光照带与暗区，强力筛选「感应→神经大脑→运动」协同追光的智慧游动生命。',
+    solarFlux: 1.28,
     solarDrift: 0.88,
-    stressLevel: 0.44,
-    mutationRate: 0.18,
-    energyShare: 0.65,
-    metabolicCost: 0.96,
+    stressLevel: 0.46,
+    mutationRate: 0.20,
+    energyShare: 0.70,
+    metabolicCost: 0.94,
     forceScale: 1.18,
     fieldPattern: 'tides',
-    seedCount: 520,
+    seedCount: 560,
   },
   radiation: {
     id: 'radiation',
     name: '极端辐射',
     en: 'Harsh Selection',
-    desc: '高强度游走毒性锋面，迫使细胞演化出外层护膜与内层产能的分工结构。',
-    solarFlux: 1.32,
+    desc: '高强度游走毒性锋面，强迫演化出致密靛蓝细胞膜包裹光合、储囊与神经中枢的高防结构。',
+    solarFlux: 1.36,
     solarDrift: 0.52,
-    stressLevel: 0.72,
-    mutationRate: 0.20,
-    energyShare: 0.72,
-    metabolicCost: 0.96,
+    stressLevel: 0.76,
+    mutationRate: 0.21,
+    energyShare: 0.75,
+    metabolicCost: 0.94,
     forceScale: 1.08,
     fieldPattern: 'radiation',
-    seedCount: 540,
+    seedCount: 580,
   },
   cambrian: {
     id: 'cambrian',
     name: '寒武纪竞争',
-    en: 'Cambrian Pressure',
-    desc: '稀薄光照与丰富有机碎屑，激发捕食者、防御者与高速群体的军备竞赛。',
-    solarFlux: 1.02,
+    en: 'Cambrian Arms Race',
+    desc: '丰富有机碎屑与捕食竞争，激发「利齿+消化」捕食者、强防细胞膜与神经猎手的军备竞赛。',
+    solarFlux: 1.08,
     solarDrift: 0.68,
-    stressLevel: 0.42,
+    stressLevel: 0.45,
     mutationRate: 0.24,
-    energyShare: 0.64,
-    metabolicCost: 0.92,
-    forceScale: 1.28,
+    energyShare: 0.68,
+    metabolicCost: 0.90,
+    forceScale: 1.26,
     fieldPattern: 'cambrian',
-    seedCount: 560,
+    seedCount: 600,
   },
 };
 
@@ -102,11 +189,12 @@ export function cloneMatrix(mat = DEFAULT_MATRIX) {
 }
 
 export function randomizeMatrix() {
+  const n = ATOM_TYPES.length;
   const m = [];
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < n; i++) {
     const row = [];
-    for (let j = 0; j < 4; j++) {
-      row.push(Math.round((Math.random() * 1.6 - 0.8) * 100) / 100);
+    for (let j = 0; j < n; j++) {
+      row.push(Math.round((Math.random() * 1.5 - 0.75) * 100) / 100);
     }
     m.push(row);
   }
