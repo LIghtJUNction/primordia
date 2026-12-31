@@ -17,7 +17,9 @@ import {
   VES_NUTRIENT,
   GOAL_REPLICATE,
   GOAL_PROTECT,
-} from '../sim/engine.js?v=10';
+  MORPH_BILATERAL,
+  MORPH_SEGMENTED,
+} from '../sim/engine.js?v=11';
 
 export class PixelRenderer {
   constructor(canvas, engine) {
@@ -307,59 +309,108 @@ export class PixelRenderer {
       ctx.drawImage(sprites[eng.getCellHueBucket(i)], sx - halfAura, sy - halfAura, auraSize, auraSize);
     }
 
-    // 3.5 Sovereign Cell-Membrane Bilayer Envelopes (translucent closed membrane around count >= 4 bodies)
+    // 3.5 Zero-Glitch Sovereign Cell-Membrane Bilayer Hulls (Andrew Convex Hull + slot-reuse & span guards!)
     if (eng._bodyStats && eng._bodyStats.length > 0) {
       for (let bIdx = 0; bIdx < eng._bodyStats.length; bIdx++) {
         const b = eng._bodyStats[bIdx];
         if (b.count < 4) continue;
-        const scx = vpCX + (b.cx - camX) * scale;
-        const scy = vpCY + (b.cy - camY) * scale;
-        const sr = b.radius * scale;
+
+        // Strictly validate live membership (eliminates dead-cell / reused-slot cross-map flashes!)
+        const mems = b.members;
+        let lcx = 0, lcy = 0, validN = 0;
+        for (let m = 0; m < mems.length; m++) {
+          const ci = mems[m];
+          if (eng.alive[ci] && eng.bodyId[ci] === b.id) {
+            lcx += eng.x[ci];
+            lcy += eng.y[ci];
+            validN++;
+          }
+        }
+        if (validN < 3) continue;
+        lcx /= validN;
+        lcy /= validN;
+
+        const maxMemWorld = Math.max(10.5, Math.sqrt(validN) * 4.4);
+        const maxMemWorld2 = maxMemWorld * maxMemWorld;
+        const scx = vpCX + (lcx - camX) * scale;
+        const scy = vpCY + (lcy - camY) * scale;
+        const sr = maxMemWorld * scale;
         if (scx < -sr - margin || scx > this.vpW + sr + margin || scy < -sr - margin || scy > this.vpH + sr + margin) continue;
 
-        // Build smooth closed lipid-bilayer contour from angularly sorted perimeter points
-        const mems = b.members;
         const pts = [];
         for (let m = 0; m < mems.length; m++) {
           const ci = mems[m];
-          const dx = eng.x[ci] - b.cx;
-          const dy = eng.y[ci] - b.cy;
-          const dist = Math.hypot(dx, dy);
-          if (dist >= b.radius * 0.42 || b.count <= 6) {
-            pts.push({ ang: Math.atan2(dy, dx), x: vpCX + (eng.x[ci] - camX) * scale, y: vpCY + (eng.y[ci] - camY) * scale });
-          }
+          if (!eng.alive[ci] || eng.bodyId[ci] !== b.id) continue;
+          const dx = eng.x[ci] - lcx;
+          const dy = eng.y[ci] - lcy;
+          if (dx * dx + dy * dy > maxMemWorld2) continue;
+          pts.push({ x: vpCX + (eng.x[ci] - camX) * scale, y: vpCY + (eng.y[ci] - camY) * scale });
         }
         if (pts.length < 3) continue;
-        pts.sort((a, c) => a.ang - c.ang);
 
-        // Expand slightly outward from centroid to form the outer membrane leaflet
-        const pad = Math.max(2.2, scale * 1.15);
+        // Andrew's Monotone Chain Convex Hull (zero self-intersection, zero radial star spikes)
+        pts.sort((a, c) => (a.x !== c.x ? a.x - c.x : a.y - c.y));
+        const lower = [];
         for (let k = 0; k < pts.length; k++) {
-          const vx = pts[k].x - scx;
-          const vy = pts[k].y - scy;
-          const vl = Math.hypot(vx, vy) || 1;
-          pts[k].x += (vx / vl) * pad;
-          pts[k].y += (vy / vl) * pad;
+          const p = pts[k];
+          while (lower.length >= 2) {
+            const o = lower[lower.length - 2];
+            const a = lower[lower.length - 1];
+            if ((a.x - o.x) * (p.y - o.y) - (a.y - o.y) * (p.x - o.x) <= 0) lower.pop();
+            else break;
+          }
+          lower.push(p);
         }
+        const upper = [];
+        for (let k = pts.length - 1; k >= 0; k--) {
+          const p = pts[k];
+          while (upper.length >= 2) {
+            const o = upper[upper.length - 2];
+            const a = upper[upper.length - 1];
+            if ((a.x - o.x) * (p.y - o.y) - (a.y - o.y) * (p.x - o.x) <= 0) upper.pop();
+            else break;
+          }
+          upper.push(p);
+        }
+        lower.pop();
+        upper.pop();
+        const hull = lower.concat(upper);
+        if (hull.length < 3) continue;
+
+        // Max-edge circuit breaker: never draw a stretched polygon across torn/distant fragments
+        const maxEdgePx2 = Math.pow(maxMemWorld * 1.45 * scale, 2);
+        let hullBroken = false;
+        const pad = Math.max(2.2, scale * 1.12);
+        const padded = new Array(hull.length);
+        for (let k = 0; k < hull.length; k++) {
+          const cur = hull[k];
+          const nxt = hull[(k + 1) % hull.length];
+          const ex = nxt.x - cur.x;
+          const ey = nxt.y - cur.y;
+          if (ex * ex + ey * ey > maxEdgePx2) { hullBroken = true; break; }
+          const vx = cur.x - scx;
+          const vy = cur.y - scy;
+          const vl = Math.hypot(vx, vy) || 1;
+          padded[k] = { x: cur.x + (vx / vl) * pad, y: cur.y + (vy / vl) * pad };
+        }
+        if (hullBroken) continue;
 
         ctx.beginPath();
-        const nPts = pts.length;
-        const mid0x = (pts[nPts - 1].x + pts[0].x) * 0.5;
-        const mid0y = (pts[nPts - 1].y + pts[0].y) * 0.5;
-        ctx.moveTo(mid0x, mid0y);
-        for (let k = 0; k < nPts; k++) {
-          const cur = pts[k];
-          const nxt = pts[(k + 1) % nPts];
+        const nH = padded.length;
+        ctx.moveTo((padded[nH - 1].x + padded[0].x) * 0.5, (padded[nH - 1].y + padded[0].y) * 0.5);
+        for (let k = 0; k < nH; k++) {
+          const cur = padded[k];
+          const nxt = padded[(k + 1) % nH];
           ctx.quadraticCurveTo(cur.x, cur.y, (cur.x + nxt.x) * 0.5, (cur.y + nxt.y) * 0.5);
         }
         ctx.closePath();
 
         if (b.goal === GOAL_PROTECT) {
           ctx.fillStyle = lightMode ? 'rgba(245, 158, 11, 0.08)' : 'rgba(251, 146, 60, 0.09)';
-          ctx.strokeStyle = lightMode ? 'rgba(217, 119, 6, 0.62)' : 'rgba(251, 191, 36, 0.64)';
+          ctx.strokeStyle = lightMode ? 'rgba(217, 119, 6, 0.64)' : 'rgba(251, 191, 36, 0.66)';
         } else if (b.goal === GOAL_REPLICATE) {
           ctx.fillStyle = lightMode ? 'rgba(16, 185, 129, 0.07)' : 'rgba(52, 211, 153, 0.08)';
-          ctx.strokeStyle = lightMode ? 'rgba(5, 150, 105, 0.58)' : 'rgba(52, 211, 153, 0.60)';
+          ctx.strokeStyle = lightMode ? 'rgba(5, 150, 105, 0.58)' : 'rgba(52, 211, 153, 0.62)';
         } else {
           ctx.fillStyle = lightMode ? 'rgba(71, 85, 105, 0.06)' : 'rgba(148, 163, 184, 0.07)';
           ctx.strokeStyle = lightMode ? 'rgba(100, 116, 139, 0.42)' : 'rgba(148, 163, 184, 0.40)';
@@ -367,6 +418,20 @@ export class PixelRenderer {
         ctx.fill();
         ctx.lineWidth = Math.max(1.1, Math.min(2.4, scale * 0.28));
         ctx.stroke();
+
+        // Subtle anterior polarity indicator on complex elongated/bilateral multi-neuron animals
+        if (b.hasGenome && b.neuronCount >= 2 && (b.morph === MORPH_BILATERAL || b.morph === MORPH_SEGMENTED) && scale >= 1.5) {
+          const tipX = scx + b.axisX * (Math.min(maxMemWorld * 0.72, b.radius) * scale);
+          const tipY = scy + b.axisY * (Math.min(maxMemWorld * 0.72, b.radius) * scale);
+          const w = Math.max(2.2, scale * 0.52);
+          ctx.strokeStyle = lightMode ? 'rgba(124, 58, 237, 0.55)' : 'rgba(196, 181, 253, 0.62)';
+          ctx.lineWidth = Math.max(1.0, scale * 0.2);
+          ctx.beginPath();
+          ctx.moveTo(tipX - b.axisX * w - b.axisY * w * 0.7, tipY - b.axisY * w + b.axisX * w * 0.7);
+          ctx.lineTo(tipX, tipY);
+          ctx.lineTo(tipX - b.axisX * w + b.axisY * w * 0.7, tipY - b.axisY * w - b.axisX * w * 0.7);
+          ctx.stroke();
+        }
       }
     }
 
