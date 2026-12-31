@@ -69,6 +69,7 @@ export class PixelLifeEngine {
     this.gAsym = new Float32Array(MAX_CELLS);     // -0.5..0.5 evolvable force bias
     this.gBudThresh = new Float32Array(MAX_CELLS); // 1.4..5.5 local crowding/bond threshold triggering self-replicating propagule release!
     this.gSense = new Float32Array(MAX_CELLS);     // 0..1 epigenetic boundary-vs-core morphogenesis sensitivity (enables spontaneous membranes!)
+    this.gHueShift = new Float32Array(MAX_CELLS);  // -42..+42 deg heritable lineage pigment gene for rich evolutionary color diversity
 
     // Symmetric bond adjacency list (up to MAX_BONDS per cell)
     this.bondPeer = new Int32Array(MAX_CELLS * MAX_BONDS);
@@ -197,6 +198,7 @@ export class PixelLifeEngine {
     this.gAsym[i] = (Math.random() - 0.5) * 0.7;
     this.gBudThresh[i] = 1.6 + Math.random() * 3.4;
     this.gSense[i] = Math.random();
+    this.gHueShift[i] = (Math.random() - 0.5) * 84;
 
     this._syncPhenotype(i);
     return i;
@@ -272,6 +274,7 @@ export class PixelLifeEngine {
       this.gAsym[ni] = this.gAsym[oi];
       this.gBudThresh[ni] = this.gBudThresh[oi];
       this.gSense[ni] = this.gSense[oi];
+      this.gHueShift[ni] = this.gHueShift[oi];
       this._syncPhenotype(ni);
 
       map.set(oi, ni);
@@ -481,6 +484,10 @@ export class PixelLifeEngine {
     let sense = this.gSense[parent];
     if (Math.random() < mut * 0.6) sense = Math.max(0, Math.min(1, sense + (Math.random() - 0.5) * 0.28));
     this.gSense[child] = sense;
+
+    let hueS = this.gHueShift[parent];
+    if (Math.random() < mut * 0.85) hueS = Math.max(-48, Math.min(48, hueS + (Math.random() - 0.5) * 16));
+    this.gHueShift[child] = hueS;
 
     // --- Emergent Self-Replication vs Body Growth ---
     // If parent is inside a mature/crowded cluster exceeding its evolved gBudThresh,
@@ -942,6 +949,7 @@ export class PixelLifeEngine {
     const gAsym = new Float32Array(n);
     const gBudThresh = new Float32Array(n);
     const gSense = new Float32Array(n);
+    const gHueShift = new Float32Array(n);
 
     const bonds = [];
 
@@ -975,6 +983,7 @@ export class PixelLifeEngine {
       gAsym[k] = this.gAsym[oi];
       gBudThresh[k] = this.gBudThresh[oi];
       gSense[k] = this.gSense[oi];
+      gHueShift[k] = this.gHueShift[oi];
 
       const base = oi * MAX_BONDS;
       for (let b = 0; b < MAX_BONDS; b++) {
@@ -1000,7 +1009,7 @@ export class PixelLifeEngine {
       count: n,
       x, y, vx, vy, energy, age, maxAge, lineage, generation, slot,
       gPhoto, gMotile, gShield, gConsume, gAdhesion, gDiffProb,
-      gValence, gBondLen, gKinBias, gAsym, gBudThresh, gSense,
+      gValence, gBondLen, gKinBias, gAsym, gBudThresh, gSense, gHueShift,
       bonds: new Int32Array(bonds),
       fields: this.fields.exportState(),
     };
@@ -1068,6 +1077,13 @@ export class PixelLifeEngine {
       this.gAsym[i] = snap.gAsym[k];
       this.gBudThresh[i] = snap.gBudThresh ? snap.gBudThresh[k] : 3.0;
       this.gSense[i] = snap.gSense ? snap.gSense[k] : 0.5;
+      if (snap.gHueShift) {
+        this.gHueShift[i] = snap.gHueShift[k];
+      } else {
+        // Deterministic rich pigment from lineage ID for legacy saves
+        const h = (((this.lineage[i] * 2654435761) >>> 0) % 1000) / 1000;
+        this.gHueShift[i] = (h - 0.5) * 84;
+      }
       this._syncPhenotype(i);
     }
 
@@ -1084,23 +1100,70 @@ export class PixelLifeEngine {
     return true;
   }
 
-  // Compute RGB color directly from a cell's continuous expressed phenotype
+  // Compute rich, jewel-like HSL->RGB color from sharpened metabolic role + evolvable lineage pigment.
+  // Eliminates muddy desaturated linear blending while preserving readable biological meaning:
+  //   Photo -> Emerald / Chartreuse / Warm Gold | Motile -> Sky Cyan / Electric Aqua / Turquoise
+  //   Shield -> Royal Indigo / Amethyst / Orchid | Consume -> Coral / Tangerine / Magenta Rose
   getCellRGB(i, lightMode = false) {
     const p = this.pPhoto[i];
     const m = this.pMotile[i];
     const s = this.pShield[i];
     const c = this.pConsume[i];
 
-    // Curated Apple HIG scientific jewel palette
-    if (lightMode) {
-      const r = p * 22 + m * 14 + s * 88 + c * 226;
-      const g = p * 163 + m * 136 + s * 86 + c * 62;
-      const b = p * 74 + m * 218 + s * 214 + c * 66;
-      return [r | 0, g | 0, b | 0];
-    }
-    const r = p * 48 + m * 90 + s * 132 + c * 255;
-    const g = p * 214 + m * 204 + s * 126 + c * 94;
-    const b = p * 98 + m * 252 + s * 255 + c * 88;
-    return [r | 0, g | 0, b | 0];
+    // Sharpen role dominance so hybrids glow in rich secondary hues (gold, teal, magenta) instead of grey
+    const wp = p * p * 1.15;
+    const wm = m * m * 1.35;
+    const ws = s * s * 1.35;
+    const wc = c * c * 1.45;
+
+    // Circular mean on the 360-deg color wheel:
+    // Photo = 140° (emerald), Motile = 198° (cyan), Shield = 266° (amethyst-indigo), Consume = 8° (coral-crimson)
+    // Hybrids naturally land on: Photo+Consume -> 56° (solar gold/amber!), Photo+Motile -> 168° (turquoise),
+    // Shield+Consume -> 322° (magenta-orchid!), Motile+Shield -> 232° (cobalt sapphire!)
+    const vx = wp * -0.7660 + wm * -0.9511 + ws * -0.0698 + wc * 0.9903;
+    const vy = wp *  0.6428 + wm * -0.3090 + ws * -0.9976 + wc * 0.1392;
+
+    let hue = Math.atan2(vy, vx) * 57.2957795;
+    // Add heritable lineage pigment shift + subtle developmental slot tint so multi-tissue bodies pop!
+    hue += this.gHueShift[i] + (this.slot[i] === 1 ? 14 : this.slot[i] === 2 ? -18 : 0);
+    hue = ((hue % 360) + 360) % 360;
+
+    // Curated Apple jewel-tone saturation & lightness (vivid yet refined, zero muddy neon slop)
+    const bonded = this.bondCount[i] > 0;
+    const sat = lightMode ? (bonded ? 0.80 : 0.68) : (bonded ? 0.88 : 0.78);
+    const lit = lightMode ? (bonded ? 0.44 : 0.48) : (bonded ? 0.60 : 0.56);
+
+    return hslToRgb(hue, sat, lit);
   }
+
+  getCellHueBucket(i) {
+    const p = this.pPhoto[i];
+    const m = this.pMotile[i];
+    const s = this.pShield[i];
+    const c = this.pConsume[i];
+    const vx = p * p * -0.88 + m * m * -1.28 + s * s * -0.09 + c * c * 1.43;
+    const vy = p * p *  0.74 + m * m * -0.42 + s * s * -1.35 + c * c * 0.20;
+    let hue = Math.atan2(vy, vx) * 57.2957795 + this.gHueShift[i] + (this.slot[i] === 1 ? 14 : this.slot[i] === 2 ? -18 : 0);
+    hue = ((hue % 360) + 360) % 360;
+    return ((hue / 30) | 0) % 12;
+  }
+}
+
+function hslToRgb(h, s, l) {
+  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const hp = h / 60;
+  const x = c * (1 - Math.abs((hp % 2) - 1));
+  let r1 = 0, g1 = 0, b1 = 0;
+  if (hp < 1) { r1 = c; g1 = x; }
+  else if (hp < 2) { r1 = x; g1 = c; }
+  else if (hp < 3) { g1 = c; b1 = x; }
+  else if (hp < 4) { g1 = x; b1 = c; }
+  else if (hp < 5) { r1 = x; b1 = c; }
+  else { r1 = c; b1 = x; }
+  const m = l - c * 0.5;
+  return [
+    Math.round((r1 + m) * 255),
+    Math.round((g1 + m) * 255),
+    Math.round((b1 + m) * 255),
+  ];
 }

@@ -16,21 +16,18 @@ export class PixelRenderer {
     this.fieldCtx = this.fieldCanvas.getContext('2d');
     this.fieldImg = this.fieldCtx.createImageData(engine.fields.gw, engine.fields.gh);
 
-    // Pre-rendered radial glow sprites for blazing-fast multicellular bioluminescence (zero shadowBlur lag)
-    this.glowSprites = {
-      dark: [
-        this._makeGlowSprite(48, 214, 98, 0.24),   // photo emerald
-        this._makeGlowSprite(90, 204, 252, 0.24),  // motile cyan
-        this._makeGlowSprite(132, 126, 255, 0.24), // shield indigo
-        this._makeGlowSprite(255, 94, 88, 0.26),   // consume coral
-      ],
-      light: [
-        this._makeGlowSprite(22, 163, 74, 0.14),
-        this._makeGlowSprite(14, 136, 218, 0.14),
-        this._makeGlowSprite(88, 86, 214, 0.14),
-        this._makeGlowSprite(226, 62, 66, 0.15),
-      ],
-    };
+    // 12-hue full-spectrum bioluminescent glow sprites & tinted bond palettes (every 30° around the wheel)
+    this.glowSprites = { dark: [], light: [] };
+    this.bondColors = { dark: [], light: [] };
+    for (let b = 0; b < 12; b++) {
+      const deg = b * 30 + 15;
+      const [dr, dg, db] = hueToRgb(deg, 0.88, 0.62);
+      const [lr, lg, lb] = hueToRgb(deg, 0.78, 0.46);
+      this.glowSprites.dark.push(this._makeGlowSprite(dr, dg, db, 0.27));
+      this.glowSprites.light.push(this._makeGlowSprite(lr, lg, lb, 0.15));
+      this.bondColors.dark.push(`rgba(${dr},${dg},${db},0.56)`);
+      this.bondColors.light.push(`rgba(${lr},${lg},${lb},0.48)`);
+    }
 
     // Camera state (world center + zoom multiplier)
     this.camX = engine.worldW * 0.5;
@@ -323,13 +320,8 @@ export class PixelRenderer {
       const baseSx = vpCX + dx * scale;
       const baseSy = vpCY + dy * scale;
 
-      // Pick dominant role glow sprite
-      let dom = 0;
-      let maxW = eng.pPhoto[i];
-      if (eng.pMotile[i] > maxW) { dom = 1; maxW = eng.pMotile[i]; }
-      if (eng.pShield[i] > maxW) { dom = 2; maxW = eng.pShield[i]; }
-      if (eng.pConsume[i] > maxW) { dom = 3; }
-      const sprite = sprites[dom];
+      // Pick exact 12-hue bioluminescent aura matching this cell's evolved pigment & role
+      const sprite = sprites[eng.getCellHueBucket(i)];
 
       for (let ty = 0; ty < oyList.length; ty++) {
         const sy = baseSy + oyList[ty];
@@ -417,15 +409,10 @@ export class PixelRenderer {
       }
     }
 
-    // 5. Physical Bond Filaments + Live Energy Transfer Pulses
+    // 5. Color-Tinted Physical Bond Filaments + Live Energy Transfer Pulses (batched by 12 hue buckets)
     if (this.options.showBonds) {
-      const bondAlpha = lightMode ? 0.36 : 0.44;
-      ctx.lineWidth = Math.max(1, Math.min(2.2, scale * 0.24));
-      ctx.strokeStyle = lightMode
-        ? `rgba(30, 41, 59, ${bondAlpha})`
-        : `rgba(218, 232, 255, ${bondAlpha})`;
-      ctx.beginPath();
-
+      ctx.lineWidth = Math.max(1.1, Math.min(2.3, scale * 0.25));
+      const buckets = Array.from({ length: 12 }, () => []);
       const pulseDots = [];
       const phase = this.animTime % 1;
 
@@ -442,6 +429,8 @@ export class PixelRenderer {
         const baseSx = vpCX + dxi * scale;
         const baseSy = vpCY + dyi * scale;
         const base = i * MAX_BONDS;
+        const hueB = eng.getCellHueBucket(i);
+        const segs = buckets[hueB];
 
         for (let b = 0; b < MAX_BONDS; b++) {
           const j = eng.bondPeer[base + b];
@@ -457,7 +446,7 @@ export class PixelRenderer {
           const sbdx = bdx * scale;
           const sbdy = bdy * scale;
           const eDiff = eng.energy[i] - eng.energy[j];
-          const showPulse = scale >= 3.2 && Math.abs(eDiff) > 0.09;
+          const showPulse = scale >= 3.0 && Math.abs(eDiff) > 0.09;
 
           for (let ty = 0; ty < oyList.length; ty++) {
             const sy = baseSy + oyList[ty];
@@ -465,8 +454,7 @@ export class PixelRenderer {
             for (let tx = 0; tx < oxList.length; tx++) {
               const sx = baseSx + oxList[tx];
               if (sx < -margin || sx > this.vpW + margin) continue;
-              ctx.moveTo(sx, sy);
-              ctx.lineTo(sx + sbdx, sy + sbdy);
+              segs.push(sx, sy, sx + sbdx, sy + sbdy);
               if (showPulse) {
                 const t = eDiff > 0 ? phase : 1 - phase;
                 pulseDots.push(sx + sbdx * t, sy + sbdy * t);
@@ -475,13 +463,25 @@ export class PixelRenderer {
           }
         }
       }
-      ctx.stroke();
+
+      const palette = lightMode ? this.bondColors.light : this.bondColors.dark;
+      for (let b = 0; b < 12; b++) {
+        const segs = buckets[b];
+        if (segs.length === 0) continue;
+        ctx.strokeStyle = palette[b];
+        ctx.beginPath();
+        for (let k = 0; k < segs.length; k += 4) {
+          ctx.moveTo(segs[k], segs[k + 1]);
+          ctx.lineTo(segs[k + 2], segs[k + 3]);
+        }
+        ctx.stroke();
+      }
 
       // Render crisp energy transfer micro-pulses traveling along symbiotic bonds
       if (pulseDots.length > 0) {
         const dotSz = Math.max(1.5, Math.min(3, scale * 0.34));
         const halfDot = dotSz * 0.5;
-        ctx.fillStyle = lightMode ? 'rgba(0, 113, 227, 0.78)' : 'rgba(255, 255, 255, 0.85)';
+        ctx.fillStyle = lightMode ? 'rgba(0, 113, 227, 0.82)' : 'rgba(255, 255, 255, 0.90)';
         for (let k = 0; k < pulseDots.length; k += 2) {
           ctx.fillRect(pulseDots[k] - halfDot, pulseDots[k + 1] - halfDot, dotSz, dotSz);
         }
@@ -725,4 +725,23 @@ export class PixelRenderer {
     }
     pctx.restore();
   }
+}
+
+function hueToRgb(h, s, l) {
+  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const hp = (((h % 360) + 360) % 360) / 60;
+  const x = c * (1 - Math.abs((hp % 2) - 1));
+  let r1 = 0, g1 = 0, b1 = 0;
+  if (hp < 1) { r1 = c; g1 = x; }
+  else if (hp < 2) { r1 = x; g1 = c; }
+  else if (hp < 3) { g1 = c; b1 = x; }
+  else if (hp < 4) { g1 = x; b1 = c; }
+  else if (hp < 5) { r1 = x; b1 = c; }
+  else { r1 = c; b1 = x; }
+  const m = l - c * 0.5;
+  return [
+    Math.round((r1 + m) * 255),
+    Math.round((g1 + m) * 255),
+    Math.round((b1 + m) * 255),
+  ];
 }
