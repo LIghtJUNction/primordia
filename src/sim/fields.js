@@ -2,7 +2,7 @@
 // Transmembrane Nutrient Enrichment / Toxin Expulsion, and Lineage-Tagged Bio-Venom!
 
 export class EnvironmentFields {
-  constructor(worldW, worldH, gw = 96, gh = 66) {
+  constructor(worldW, worldH, gw = 128, gh = 88) {
     this.worldW = worldW;
     this.worldH = worldH;
     this.gw = gw;
@@ -27,9 +27,18 @@ export class EnvironmentFields {
     this.userLight = new Float32Array(this.size);
     this.userToxin = new Float32Array(this.size);
 
+    // Retina-inspired dual-channel Pheromones (pherA = foraging/kin trail, pherB = alarm/predator trail)
+    // + slow-condensing Extracellular Fibril/Tissue Web (tissue)
+    this.pherA = new Float32Array(this.size);
+    this.pherB = new Float32Array(this.size);
+    this.tissue = new Float32Array(this.size);
+
     this._tmpA = new Float32Array(this.size);
     this._tmpB = new Float32Array(this.size);
     this._tmpV = new Float32Array(this.size);
+    this._tmpPA = new Float32Array(this.size);
+    this._tmpPB = new Float32Array(this.size);
+    this._tmpTis = new Float32Array(this.size);
 
     this.time = 0;
     this.pattern = 'vents';
@@ -46,6 +55,9 @@ export class EnvironmentFields {
     this.wall.fill(0);
     this.venom.fill(0);
     this.venomLin.fill(0);
+    this.pherA.fill(0);
+    this.pherB.fill(0);
+    this.tissue.fill(0);
 
     for (let y = 0; y < this.gh; y++) {
       for (let x = 0; x < this.gw; x++) {
@@ -70,6 +82,21 @@ export class EnvironmentFields {
   stampWall(wx, wy) {
     const idx = this._gridIndex(wx, wy);
     this.wall[idx] = Math.min(1.0, this.wall[idx] + 0.85);
+  }
+
+  depositPheromone(wx, wy, amtA, amtB) {
+    const idx = this._gridIndex(wx, wy);
+    if (amtA > 0) this.pherA[idx] = Math.min(8.0, this.pherA[idx] + amtA);
+    if (amtB > 0) this.pherB[idx] = Math.min(8.0, this.pherB[idx] + amtB);
+  }
+
+  samplePheromone(wx, wy, out) {
+    const idx = this._gridIndex(wx, wy);
+    out.pa = this.pherA[idx];
+    out.pb = this.pherB[idx];
+    out.tis = this.tissue[idx];
+    out.n = this.nutrient[idx];
+    out.t = this.toxin[idx];
   }
 
   secreteVenom(wx, wy, amount, lineageId) {
@@ -239,6 +266,50 @@ export class EnvironmentFields {
       }
     }
     userToxin.set(tmpT);
+
+    // Retina-inspired Pheromone Diffusion/Evaporation & Extracellular Tissue/Fibril Web Condensation
+    const { pherA, pherB, tissue } = this;
+    const tmpPA = this._tmpPA;
+    const tmpPB = this._tmpPB;
+    const tmpTis = this._tmpTis;
+    const diffP = Math.min(0.22, dt * 1.45);
+    const evapA = Math.exp(-dt * 0.24);
+    const evapB = Math.exp(-dt * 0.34);
+    const diffTis = Math.min(0.08, dt * 0.32);
+
+    for (let y = 0; y < gh; y++) {
+      const ym = (y > 0 ? y - 1 : 0) * gw;
+      const y0 = y * gw;
+      const yp = (y < gh - 1 ? y + 1 : gh - 1) * gw;
+      for (let x = 0; x < gw; x++) {
+        const xm = x > 0 ? x - 1 : 0;
+        const xp = x < gw - 1 ? x + 1 : gw - 1;
+        const idx = y0 + x;
+        const iL = y0 + xm, iR = y0 + xp, iU = ym + x, iD = yp + x;
+
+        const cA = pherA[idx];
+        const lapA = (pherA[iL] + pherA[iR] + pherA[iU] + pherA[iD]) * 0.25 - cA;
+        const nA = Math.min(8.0, Math.max(0, (cA + lapA * diffP) * evapA));
+        tmpPA[idx] = nA;
+
+        const cB = pherB[idx];
+        const lapB = (pherB[iL] + pherB[iR] + pherB[iU] + pherB[iD]) * 0.25 - cB;
+        const nB = Math.min(8.0, Math.max(0, (cB + lapB * diffP) * evapB));
+        tmpPB[idx] = nB;
+
+        // Extracellular fibril tissue condenses along active pheromone highways & resorbs when abandoned
+        const cTis = tissue[idx];
+        const lapTis = (tissue[iL] + tissue[iR] + tissue[iU] + tissue[iD]) * 0.25 - cTis;
+        const pTot = nA + nB;
+        const pAct = pTot > 0.18 ? Math.min(1.0, (pTot - 0.18) * 0.65) : 0;
+        const grow = (0.045 + 0.095 * Math.min(1.2, nutrient[idx])) * pAct * dt * 2.2;
+        const resorb = (0.018 + 0.028 * (1 - pAct)) * dt * 1.6;
+        tmpTis[idx] = Math.max(0, Math.min(1.0, cTis + lapTis * diffTis + grow * (1 - cTis) - resorb * cTis));
+      }
+    }
+    pherA.set(tmpPA);
+    pherB.set(tmpPB);
+    tissue.set(tmpTis);
   }
 
   _gridIndex(wx, wy) {
@@ -366,21 +437,40 @@ export class EnvironmentFields {
       venom: new Float32Array(this.venom),
       userLight: new Float32Array(this.userLight),
       userToxin: new Float32Array(this.userToxin),
+      pherA: new Float32Array(this.pherA),
+      pherB: new Float32Array(this.pherB),
+      tissue: new Float32Array(this.tissue),
     };
   }
 
   importState(snap) {
-    if (!snap || snap.gw !== this.gw || snap.gh !== this.gh) return false;
+    if (!snap || !snap.light || !snap.gw || !snap.gh) return false;
     this.time = Number.isFinite(snap.time) ? snap.time : 0;
     this.pattern = snap.pattern || 'vents';
-    this.light.set(snap.light);
-    this.nutrient.set(snap.nutrient);
-    this.toxin.set(snap.toxin);
-    if (snap.venom) this.venom.set(snap.venom);
-    else this.venom.fill(0);
+    const copyOrResample = (src, dst) => {
+      if (!src) { dst.fill(0); return; }
+      if (snap.gw === this.gw && snap.gh === this.gh) {
+        dst.set(src);
+        return;
+      }
+      for (let y = 0; y < this.gh; y++) {
+        const sy = Math.min(snap.gh - 1, Math.floor((y / this.gh) * snap.gh));
+        for (let x = 0; x < this.gw; x++) {
+          const sx = Math.min(snap.gw - 1, Math.floor((x / this.gw) * snap.gw));
+          dst[y * this.gw + x] = src[sy * snap.gw + sx];
+        }
+      }
+    };
+    copyOrResample(snap.light, this.light);
+    copyOrResample(snap.nutrient, this.nutrient);
+    copyOrResample(snap.toxin, this.toxin);
+    copyOrResample(snap.venom, this.venom);
+    copyOrResample(snap.userLight, this.userLight);
+    copyOrResample(snap.userToxin, this.userToxin);
+    copyOrResample(snap.pherA, this.pherA);
+    copyOrResample(snap.pherB, this.pherB);
+    copyOrResample(snap.tissue, this.tissue);
     this.venomLin.fill(0);
-    this.userLight.set(snap.userLight);
-    this.userToxin.set(snap.userToxin);
     this.flowX.fill(0);
     this.flowY.fill(0);
     this.wall.fill(0);

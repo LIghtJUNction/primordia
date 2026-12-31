@@ -3,8 +3,8 @@
 // Dedicated totipotent Stem cells asymmetrically differentiate into specialized organs & visibly assemble embryos!
 // Online Reinforcement-Learning Neurons compute & iterate behavioral policies during life.
 
-import { EnvironmentFields } from './fields.js?v=11';
-import { ATOM_TYPES, DEFAULT_CONFIG, DEFAULT_MATRIX, PRESETS, cloneMatrix } from './presets.js?v=11';
+import { EnvironmentFields } from './fields.js?v=12';
+import { ATOM_TYPES, DEFAULT_CONFIG, DEFAULT_MATRIX, PRESETS, cloneMatrix } from './presets.js?v=12';
 
 export const MAX_CELLS = 3600;
 export const MAX_BONDS = 4;
@@ -188,6 +188,7 @@ export class PixelLifeEngine {
     this._bodyStats = [];
     this.vesicles = [];
     this.endocytosisEvents = [];
+    this._pProbe = { pa: 0, pb: 0, tis: 0, n: 0, t: 0 };
     this.endocytosisTotal = 0;
     this.exocytosisTotal = 0;
     this.genomesAwakenedTotal = 0;
@@ -2103,14 +2104,49 @@ export class PixelLifeEngine {
         }
       }
 
-      // --- Dedicated Local Sensor & Online RL Policy-Iterating Neuron ---
+      // --- Retina-Inspired Pheromone Deposition (Foraging Trail pherA vs Alarm/Predator Trail pherB) ---
+      if (this.bondCount[i] > 0 && ((this.tick + i) & 3) === 0) {
+        const foodBoost = 0.08 + Math.min(0.32, env.n * 0.24);
+        if (ti === T_VENOM || ti === T_FANG || ti === T_LEECH || bodyGoal === GOAL_PROTECT) {
+          this.fields.depositPheromone(this.x[i], this.y[i], 0, 0.24 * (bodyGoal === GOAL_PROTECT ? 1.4 : 1.0));
+        } else if (ti === T_PHOTO || ti === T_DIGEST || ti === T_PUMP || ti === T_SENSOR || bodyGoal === GOAL_REPLICATE) {
+          this.fields.depositPheromone(this.x[i], this.y[i], foodBoost * (bodyGoal === GOAL_REPLICATE ? 1.45 : 0.9), 0);
+        }
+      }
+
+      // --- Dedicated Local Sensor (with Retina 3-Cone Front/Left/Right Pheromone & Tissue Steering!) ---
       if (ti === T_SENSOR) {
-        // ONLY Sensor reads local environmental gradients & neighbor detections!
-        // Awakened neural bodies focus strictly on their dual goal: Protect Self vs Replicate Self
+        // ONLY Sensor reads local environmental gradients, pheromone cones & neighbor detections!
         const seekGain = bodyGoal === GOAL_REPLICATE ? 1.45 : (bodyGoal === GOAL_PROTECT ? 0.65 : 1.0);
         const evadeGain = bodyGoal === GOAL_PROTECT ? 1.65 : 1.0;
-        const sx = (env.glx * 2.4 + env.gnx * 2.4) * seekGain - env.gtx * 4.0 * evadeGain + this._senseX[i] * 0.85 * evadeGain;
-        const sy = (env.gly * 2.4 + env.gny * 2.4) * seekGain - env.gty * 4.0 * evadeGain + this._senseY[i] * 0.85 * evadeGain;
+
+        // 3-cone forward/left/right sampling in pheromone & extracellular tissue fields (Retina sense() pattern)
+        const hx = body ? body.axisX : (Math.hypot(this.vx[i], this.vy[i]) > 0.2 ? this.vx[i] / Math.hypot(this.vx[i], this.vy[i]) : 1);
+        const hy = body ? body.axisY : (Math.hypot(this.vx[i], this.vy[i]) > 0.2 ? this.vy[i] / Math.hypot(this.vx[i], this.vy[i]) : 0);
+        const coneDist = 5.4;
+        const cAng = 0.62; // ~35.5 deg
+        const cosA = Math.cos(cAng), sinA = Math.sin(cAng);
+        const lx = hx * cosA - hy * sinA, ly = hx * sinA + hy * cosA;
+        const rx = hx * cosA + hy * sinA, ry = -hx * sinA + hy * cosA;
+        const pr = this._pProbe;
+        const isHunter = body && body.morph === 2;
+
+        const scoreCone = (dx, dy) => {
+          this.fields.samplePheromone(this.x[i] + dx * coneDist, this.y[i] + dy * coneDist, pr);
+          const trailAttr = (pr.pa * 0.65 + pr.tis * 0.85 + pr.n * 0.9) * seekGain;
+          const alarmPen = isHunter ? (-pr.pb * 0.25 + pr.pa * 0.55) : (-pr.pb * 1.15 * evadeGain);
+          return trailAttr + alarmPen - pr.t * 1.4 * evadeGain;
+        };
+        const sF = scoreCone(hx, hy);
+        const sL = scoreCone(lx, ly);
+        const sR = scoreCone(rx, ry);
+        let pherX = 0, pherY = 0;
+        if (sL > sF && sL >= sR) { pherX = lx; pherY = ly; }
+        else if (sR > sF && sR > sL) { pherX = rx; pherY = ry; }
+        else if (sF > 0.08) { pherX = hx * 0.7; pherY = hy * 0.7; }
+
+        const sx = (env.glx * 2.2 + env.gnx * 2.2) * seekGain - env.gtx * 3.8 * evadeGain + this._senseX[i] * 0.85 * evadeGain + pherX * 1.35;
+        const sy = (env.gly * 2.2 + env.gny * 2.2) * seekGain - env.gty * 3.8 * evadeGain + this._senseY[i] * 0.85 * evadeGain + pherY * 1.35;
         const mag = Math.hypot(sx, sy);
         if (mag > 0.015) {
           const inv = 1 / (mag + 0.12);

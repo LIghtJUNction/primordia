@@ -19,7 +19,7 @@ import {
   GOAL_PROTECT,
   MORPH_BILATERAL,
   MORPH_SEGMENTED,
-} from '../sim/engine.js?v=11';
+} from '../sim/engine.js?v=12';
 
 export class PixelRenderer {
   constructor(canvas, engine) {
@@ -191,33 +191,74 @@ export class PixelRenderer {
 
   _updateFieldTexture() {
     const { fields } = this.engine;
-    const { gw, gh, light, nutrient, toxin, venom } = fields;
+    const { gw, gh, light, nutrient, toxin, venom, pherA, pherB, tissue } = fields;
+    if (this.fieldCanvas.width !== gw || this.fieldCanvas.height !== gh) {
+      this.fieldCanvas.width = gw;
+      this.fieldCanvas.height = gh;
+      this.fieldImg = this.fieldCtx.createImageData(gw, gh);
+    }
     const data = this.fieldImg.data;
     const lightMode = this.options.lightMode;
 
-    for (let i = 0; i < gw * gh; i++) {
-      const l = Math.min(1.45, light[i]);
-      const n = Math.min(2.2, nutrient[i]);
-      const t = Math.min(1.35, toxin[i]);
-      const v = Math.min(1.8, venom ? venom[i] : 0);
+    // Retina-inspired optical relief height-field & Beer-Lambert wet-specimen / bioluminescent darkfield shading!
+    for (let y = 0; y < gh; y++) {
+      const ym = (y > 0 ? y - 1 : 0) * gw;
+      const y0 = y * gw;
+      const yp = (y < gh - 1 ? y + 1 : gh - 1) * gw;
+      for (let x = 0; x < gw; x++) {
+        const xm = x > 0 ? x - 1 : 0;
+        const xp = x < gw - 1 ? x + 1 : gw - 1;
+        const i = y0 + x;
 
-      let r, g, b;
-      if (lightMode) {
-        r = 242 + l * 11 - n * 18 + t * 14 - v * 12;
-        g = 244 + l * 9 + n * 4 - t * 38 + v * 10;
-        b = 248 + l * 1 + n * 4 - t * 24 - v * 36;
-      } else {
-        // Pure smooth obsidian-navy substrate (zero binary contour shimmer!)
-        r = 5 + l * 16 + t * 34 + n * 2 + v * 34;
-        g = 7 + l * 17 + n * 18 + t * 4 + v * 58;
-        b = 14 + l * 14 + n * 20 + t * 24 - v * 6;
+        const l = Math.min(1.45, light[i]);
+        const n = Math.min(2.2, nutrient[i]);
+        const t = Math.min(1.35, toxin[i]);
+        const v = Math.min(1.8, venom ? venom[i] : 0);
+        const pa = pherA ? pherA[i] : 0;
+        const pb = pherB ? pherB[i] : 0;
+        const tis = tissue ? tissue[i] : 0;
+
+        // Height-field relief (oblique directional light from top-left like Retina's photograph shader)
+        const hC = 0.34 * Math.log(1 + pa + pb) + tis * 0.95 + n * 0.16;
+        const iTL = ym + xm, iBR = yp + xp, iTR = ym + xp, iBL = yp + xm;
+        const hTL = 0.34 * Math.log(1 + (pherA ? pherA[iTL] + pherB[iTL] : 0)) + (tissue ? tissue[iTL] * 0.95 : 0);
+        const hBR = 0.34 * Math.log(1 + (pherA ? pherA[iBR] + pherB[iBR] : 0)) + (tissue ? tissue[iBR] * 0.95 : 0);
+        const hTR = 0.34 * Math.log(1 + (pherA ? pherA[iTR] + pherB[iTR] : 0)) + (tissue ? tissue[iTR] * 0.95 : 0);
+        const hBL = 0.34 * Math.log(1 + (pherA ? pherA[iBL] + pherB[iBL] : 0)) + (tissue ? tissue[iBL] * 0.95 : 0);
+        const high = hBR - hTL;
+        const ridge = hC - 0.25 * (hTL + hBR + hTR + hBL);
+        const relief = Math.max(-0.22, Math.min(0.28, high * 0.42 + ridge * 0.55));
+        const sheen = hC > 0.18 && relief > 0.02 ? Math.min(1.0, relief * 3.8) : 0;
+
+        let r, g, b;
+        if (lightMode) {
+          // Retina warm backlit agar plate + Beer-Lambert exponential transmittance (carbon ink + iron-oxide red + wet amber sheen)
+          const bgR = 250 + l * 5 - n * 6;
+          const bgG = 243 + l * 4 - n * 2;
+          const bgB = 224 + l * 2 - t * 14;
+          const soot = 0.32 * Math.log(1 + pa) + 0.72 * tis + 0.12 * n;
+          const iron = 0.38 * Math.log(1 + pb) + 0.45 * v + 0.28 * t;
+          const dR = 1.05 * soot + 0.42 * iron;
+          const dG = 1.08 * soot + 1.48 * iron;
+          const dB = 0.98 * soot + 1.95 * iron;
+          r = 12 + (bgR - 12) * Math.exp(-dR) + relief * 115 + sheen * 42;
+          g = 10 + (bgG - 10) * Math.exp(-dG) + relief * 88 + sheen * 32;
+          b = 11 + (bgB - 11) * Math.exp(-dB) + relief * 58 + sheen * 18;
+        } else {
+          // Deep-sea bioluminescent darkfield microscopy: glowing cyan-emerald foraging highways + crimson-amber alarm veins + 3D pearlescent fibril web!
+          const pAVis = Math.log(1 + pa * 1.4);
+          const pBVis = Math.log(1 + pb * 1.5);
+          r = 4 + l * 13 + t * 28 + v * 28 + pBVis * 58 + tis * 28 + relief * 95 + sheen * 68;
+          g = 7 + l * 15 + n * 15 + v * 42 + pAVis * 48 + pBVis * 22 + tis * 44 + relief * 110 + sheen * 56;
+          b = 14 + l * 14 + n * 18 + t * 18 + pAVis * 62 + pBVis * 18 + tis * 56 + relief * 90 + sheen * 34;
+        }
+
+        const o = i * 4;
+        data[o] = r < 0 ? 0 : r > 255 ? 255 : r | 0;
+        data[o + 1] = g < 0 ? 0 : g > 255 ? 255 : g | 0;
+        data[o + 2] = b < 0 ? 0 : b > 255 ? 255 : b | 0;
+        data[o + 3] = 255;
       }
-
-      const o = i * 4;
-      data[o] = r < 0 ? 0 : r > 255 ? 255 : r | 0;
-      data[o + 1] = g < 0 ? 0 : g > 255 ? 255 : g | 0;
-      data[o + 2] = b < 0 ? 0 : b > 255 ? 255 : b | 0;
-      data[o + 3] = 255;
     }
     this.fieldCtx.putImageData(this.fieldImg, 0, 0);
   }
