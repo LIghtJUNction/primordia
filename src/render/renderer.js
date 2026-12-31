@@ -2,7 +2,7 @@
 // Features: studio petri-dish boundary frame, 12-hue bioluminescence, color-tinted bonds,
 // live bioelectric neural sparks, visible umbilical embryo cords, and Retina organism microscope.
 
-import { MAX_BONDS, MAX_CELLS, T_FANG, T_LEECH, T_NEURON, T_SENSOR } from '../sim/engine.js?v=8';
+import { MAX_BONDS, MAX_CELLS, T_FANG, T_LEECH, T_NEURON, T_SENSOR } from '../sim/engine.js?v=8.1';
 
 export class PixelRenderer {
   constructor(canvas, engine) {
@@ -440,33 +440,12 @@ export class PixelRenderer {
         }
       }
 
-      // --- Active Leech Siphon Tethers & Fang Mechanical Clamps ---
-      const siphonSegs = [];
-      const siphonDrops = [];
+      // --- Active Fang Mechanical Clamps (Parasitic one-way arrows are drawn cleanly AFTER cells!) ---
       const clampSegs = [];
-      const siphonPhase = (this.animTime * 2.2) % 1;
 
       for (let i = 0; i < MAX_CELLS; i++) {
         if (!eng.alive[i]) continue;
-        const ti = eng.type[i];
-        if (ti === T_LEECH && eng.leechTarget[i] >= 0 && eng.leechAge[i] >= 3) {
-          const tgt = eng.leechTarget[i];
-          if (eng.alive[tgt] && eng.uid[tgt] === eng.leechTargetUid[i]) {
-            const dxw = eng.x[tgt] - eng.x[i];
-            const dyw = eng.y[tgt] - eng.y[i];
-            if (dxw * dxw + dyw * dyw <= 85) {
-              const x1 = vpCX + (eng.x[i] - camX) * scale;
-              const y1 = vpCY + (eng.y[i] - camY) * scale;
-              const x2 = vpCX + (eng.x[tgt] - camX) * scale;
-              const y2 = vpCY + (eng.y[tgt] - camY) * scale;
-              if (!((x1 < -margin && x2 < -margin) || (x1 > this.vpW + margin && x2 > this.vpW + margin) ||
-                    (y1 < -margin && y2 < -margin) || (y1 > this.vpH + margin && y2 > this.vpH + margin))) {
-                siphonSegs.push(x1, y1, x2, y2);
-                siphonDrops.push(x2 + (x1 - x2) * siphonPhase, y2 + (y1 - y2) * siphonPhase);
-              }
-            }
-          }
-        } else if (ti === T_FANG && eng.fangClamp[i] >= 0) {
+        if (eng.type[i] === T_FANG && eng.fangClamp[i] >= 0) {
           const tgt = eng.fangClamp[i];
           if (eng.alive[tgt] && eng.uid[tgt] === eng.fangClampUid[i]) {
             const dxw = eng.x[tgt] - eng.x[i];
@@ -478,26 +457,6 @@ export class PixelRenderer {
               const y2 = vpCY + (eng.y[tgt] - camY) * scale;
               clampSegs.push(x1, y1, x2, y2);
             }
-          }
-        }
-      }
-
-      if (siphonSegs.length > 0) {
-        ctx.strokeStyle = lightMode ? 'rgba(225, 29, 72, 0.58)' : 'rgba(255, 64, 146, 0.64)';
-        ctx.lineWidth = Math.max(1.0, Math.min(2.0, scale * 0.22));
-        ctx.beginPath();
-        for (let k = 0; k < siphonSegs.length; k += 4) {
-          ctx.moveTo(siphonSegs[k], siphonSegs[k + 1]);
-          ctx.lineTo(siphonSegs[k + 2], siphonSegs[k + 3]);
-        }
-        ctx.stroke();
-
-        if (scale >= 3.6) {
-          const ds = Math.max(1.6, Math.min(2.6, scale * 0.30));
-          const hds = ds * 0.5;
-          ctx.fillStyle = 'rgba(255, 228, 240, 0.72)';
-          for (let k = 0; k < siphonDrops.length; k += 2) {
-            ctx.fillRect(siphonDrops[k] - hds, siphonDrops[k + 1] - hds, ds, ds);
           }
         }
       }
@@ -580,6 +539,90 @@ export class PixelRenderer {
             coreSize,
             coreSize
           );
+        }
+      }
+    }
+
+    // 7b. Parasitic One-Way Arrows (Host ➔ Parasite Leech, rendered crisply above cells)
+    if (this.options.showBonds) {
+      const arrows = []; // [hx, hy, px, py] (from Host -> Parasite)
+      const siphonDrops = [];
+      const siphonPhase = (this.animTime * 2.0) % 1;
+
+      for (let i = 0; i < MAX_CELLS; i++) {
+        if (!eng.alive[i] || eng.type[i] !== T_LEECH || eng.leechTarget[i] < 0 || eng.leechAge[i] < 3) continue;
+        const host = eng.leechTarget[i];
+        if (!eng.alive[host] || eng.uid[host] !== eng.leechTargetUid[i]) continue;
+        const dxw = eng.x[i] - eng.x[host];
+        const dyw = eng.y[i] - eng.y[host];
+        if (dxw * dxw + dyw * dyw > 85) continue;
+
+        const hx = vpCX + (eng.x[host] - camX) * scale;
+        const hy = vpCY + (eng.y[host] - camY) * scale;
+        const px = vpCX + (eng.x[i] - camX) * scale;
+        const py = vpCY + (eng.y[i] - camY) * scale;
+        if ((hx < -margin && px < -margin) || (hx > this.vpW + margin && px > this.vpW + margin) ||
+            (hy < -margin && py < -margin) || (hy > this.vpH + margin && py > this.vpH + margin)) continue;
+
+        arrows.push(hx, hy, px, py);
+        if (scale >= 3.0) {
+          siphonDrops.push(hx + (px - hx) * siphonPhase, hy + (py - hy) * siphonPhase);
+        }
+      }
+
+      if (arrows.length > 0) {
+        const strokeCol = lightMode ? 'rgba(225, 29, 72, 0.86)' : 'rgba(255, 58, 138, 0.90)';
+        const headCol = lightMode ? 'rgba(190, 18, 60, 0.96)' : 'rgba(255, 118, 178, 0.98)';
+        const lineW = Math.max(1.15, Math.min(2.2, scale * 0.24));
+        const headLen = Math.max(3.6, Math.min(9.0, scale * 0.82));
+        const headHalfW = headLen * 0.54;
+
+        ctx.strokeStyle = strokeCol;
+        ctx.lineWidth = lineW;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        for (let k = 0; k < arrows.length; k += 4) {
+          const hx = arrows[k], hy = arrows[k + 1];
+          const px = arrows[k + 2], py = arrows[k + 3];
+          ctx.moveTo(hx, hy);
+          ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+
+        // Crisp filled one-way arrowheads pointing Host ➔ Parasite
+        ctx.fillStyle = headCol;
+        ctx.beginPath();
+        for (let k = 0; k < arrows.length; k += 4) {
+          const hx = arrows[k], hy = arrows[k + 1];
+          const px = arrows[k + 2], py = arrows[k + 3];
+          const dx = px - hx;
+          const dy = py - hy;
+          const len = Math.hypot(dx, dy);
+          if (len < 1.5) continue;
+          const ux = dx / len;
+          const uy = dy / len;
+          // Tip positioned 74% along Host ➔ Parasite so the one-way arrowhead is unmistakably visible!
+          const tipX = hx + dx * 0.74;
+          const tipY = hy + dy * 0.74;
+          const baseX = tipX - ux * headLen;
+          const baseY = tipY - uy * headLen;
+          const nx = -uy * headHalfW;
+          const ny = ux * headHalfW;
+          ctx.moveTo(tipX, tipY);
+          ctx.lineTo(baseX + nx, baseY + ny);
+          ctx.lineTo(baseX - nx, baseY - ny);
+          ctx.closePath();
+        }
+        ctx.fill();
+
+        // Subtle energy bead flowing one-way Host ➔ Parasite when zoomed in
+        if (siphonDrops.length > 0) {
+          const ds = Math.max(1.8, Math.min(2.8, scale * 0.30));
+          const hds = ds * 0.5;
+          ctx.fillStyle = lightMode ? 'rgba(255, 241, 246, 0.92)' : 'rgba(255, 232, 244, 0.90)';
+          for (let k = 0; k < siphonDrops.length; k += 2) {
+            ctx.fillRect(siphonDrops[k] - hds, siphonDrops[k + 1] - hds, ds, ds);
+          }
         }
       }
     }
@@ -756,6 +799,47 @@ export class PixelRenderer {
         inner,
         inner
       );
+    }
+
+    // Parasitic one-way arrows (Host ➔ Parasite) involving this organism
+    const pLinks = [
+      ...(orgInfo.parasitizingLinks || []),
+      ...(orgInfo.parasitizedByLinks || []),
+    ];
+    if (pLinks.length > 0) {
+      const arrowCol = lightMode ? 'rgba(225, 29, 72, 0.92)' : 'rgba(255, 76, 152, 0.96)';
+      pctx.strokeStyle = arrowCol;
+      pctx.fillStyle = arrowCol;
+      pctx.lineWidth = Math.max(1.8, scale * 0.22);
+      for (const lk of pLinks) {
+        const hx = w * 0.5 + (eng.x[lk.host] - cx) * scale;
+        const hy = h * 0.5 + (eng.y[lk.host] - cy) * scale;
+        const px2 = w * 0.5 + (eng.x[lk.leech] - cx) * scale;
+        const py2 = h * 0.5 + (eng.y[lk.leech] - cy) * scale;
+        const dx = px2 - hx;
+        const dy = py2 - hy;
+        const len = Math.hypot(dx, dy);
+        if (len < 2) continue;
+        const ux = dx / len;
+        const uy = dy / len;
+        pctx.beginPath();
+        pctx.moveTo(hx, hy);
+        pctx.lineTo(px2, py2);
+        pctx.stroke();
+
+        const hLen = Math.max(5.5, Math.min(10, scale * 0.72));
+        const hW = hLen * 0.55;
+        const tipX = hx + dx * 0.72;
+        const tipY = hy + dy * 0.72;
+        const bx = tipX - ux * hLen;
+        const by = tipY - uy * hLen;
+        pctx.beginPath();
+        pctx.moveTo(tipX, tipY);
+        pctx.lineTo(bx - uy * hW, by + ux * hW);
+        pctx.lineTo(bx + uy * hW, by - ux * hW);
+        pctx.closePath();
+        pctx.fill();
+      }
     }
     pctx.restore();
   }

@@ -3,8 +3,8 @@
 // Dedicated totipotent Stem cells asymmetrically differentiate into specialized organs & visibly assemble embryos!
 // Online Reinforcement-Learning Neurons compute & iterate behavioral policies during life.
 
-import { EnvironmentFields } from './fields.js?v=8';
-import { ATOM_TYPES, DEFAULT_CONFIG, DEFAULT_MATRIX, PRESETS, cloneMatrix } from './presets.js?v=8';
+import { EnvironmentFields } from './fields.js?v=8.1';
+import { ATOM_TYPES, DEFAULT_CONFIG, DEFAULT_MATRIX, PRESETS, cloneMatrix } from './presets.js?v=8.1';
 
 export const MAX_CELLS = 3600;
 export const MAX_BONDS = 4;
@@ -1195,6 +1195,7 @@ export class PixelLifeEngine {
           const neuralRelease = this._inN[i] > 0 && this._inA[i] / this._inN[i] < -0.58;
           if (d > 9.0 || neuralRelease) {
             this.leechTarget[i] = -1;
+            this.leechTargetUid[i] = 0;
             this.leechAge[i] = 0;
           } else {
             if (this.leechAge[i] < 65000) this.leechAge[i]++;

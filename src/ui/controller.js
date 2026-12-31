@@ -2,12 +2,12 @@
 // Orchestrates Main Menu, Multi-Slot Saves, URL Sharing, Preset Worlds,
 // Seamless Climate Switching (preserving evolved life!), Zoom/Pinch Camera, & Physics Loop.
 
-import { PixelLifeEngine } from '../sim/engine.js?v=8';
-import { EcosystemAnalyzer } from '../sim/analytics.js?v=8';
-import { ATOM_TYPES, DEFAULT_MATRIX, PRESETS, REPRO_MODES, cloneMatrix, randomizeMatrix } from '../sim/presets.js?v=8';
-import { PRESET_SAVES } from '../sim/preset_saves.js?v=8';
-import { MemoryStore, decodeShareCode, encodeShareCode } from '../sim/storage.js?v=8';
-import { PixelRenderer } from '../render/renderer.js?v=8';
+import { PixelLifeEngine } from '../sim/engine.js?v=8.1';
+import { EcosystemAnalyzer } from '../sim/analytics.js?v=8.1';
+import { ATOM_TYPES, DEFAULT_MATRIX, PRESETS, REPRO_MODES, cloneMatrix, randomizeMatrix } from '../sim/presets.js?v=8.1';
+import { PRESET_SAVES } from '../sim/preset_saves.js?v=8.1';
+import { MemoryStore, decodeShareCode, encodeShareCode } from '../sim/storage.js?v=8.1';
+import { PixelRenderer } from '../render/renderer.js?v=8.1';
 
 const canvas = document.getElementById('world-canvas');
 const engine = new PixelLifeEngine({ presetId: 'vents' });
@@ -1216,7 +1216,14 @@ function updateOrganismInspector(info) {
   if (info.hasMembrane) badges += `<span class="micro-tag armor">微环境细胞壁</span>`;
   if (info.hasVenom) badges += `<span class="micro-tag symbio">毒腺捕杀</span>`;
   if (info.hasPump) badges += `<span class="micro-tag chimera">跨膜富集泵</span>`;
-  if (info.hasLeech) badges += `<span class="micro-tag embryo">汲取吸盘</span>`;
+  if (info.parasitizingLinks && info.parasitizingLinks.length > 0) {
+    badges += `<span class="micro-tag embryo">寄生吸食中 ×${info.parasitizingLinks.length}</span>`;
+  } else if (info.hasLeech) {
+    badges += `<span class="micro-tag embryo">寄生吸盘</span>`;
+  }
+  if (info.parasitizedByLinks && info.parasitizedByLinks.length > 0) {
+    badges += `<span class="micro-tag jaw">正被寄生 ×${info.parasitizedByLinks.length}</span>`;
+  }
   if (info.hasJaw) badges += `<span class="micro-tag jaw">可切连利齿</span>`;
   if (info.assemblingEmbryos > 0) badges += `<span class="micro-tag embryo">干细胞胚胎组装中</span>`;
   else if (info.hasStem) badges += `<span class="micro-tag">干细胞池</span>`;

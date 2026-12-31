@@ -16,7 +16,7 @@ import {
   T_SPORE,
   T_STEM,
   T_VENOM,
-} from './engine.js?v=8';
+} from './engine.js?v=8.1';
 
 export class EcosystemAnalyzer {
   constructor(historyLimit = 72) {
@@ -253,6 +253,36 @@ export class EcosystemAnalyzer {
       lineages.add(engine.lineage[c]);
     }
 
+    const cellSet = new Set(cells);
+    const parasitizingLinks = []; // { leech, host } — this organism parasitizes a foreign host
+    const parasitizedByLinks = []; // { leech, host } — a foreign parasite drains this organism
+
+    for (let k = 0; k < cells.length; k++) {
+      const c = cells[k];
+      if (engine.type[c] === T_LEECH && engine.leechTarget[c] >= 0 && engine.leechAge[c] >= 3) {
+        const tgt = engine.leechTarget[c];
+        if (engine.alive[tgt] && engine.uid[tgt] === engine.leechTargetUid[c] && !cellSet.has(tgt)) {
+          const dx = engine.x[tgt] - engine.x[c];
+          const dy = engine.y[tgt] - engine.y[c];
+          if (dx * dx + dy * dy <= 85) {
+            parasitizingLinks.push({ leech: c, host: tgt });
+          }
+        }
+      }
+    }
+    for (let i = 0; i < MAX_CELLS; i++) {
+      if (!engine.alive[i] || engine.type[i] !== T_LEECH || engine.leechTarget[i] < 0 || engine.leechAge[i] < 3) continue;
+      if (cellSet.has(i)) continue;
+      const tgt = engine.leechTarget[i];
+      if (cellSet.has(tgt) && engine.uid[tgt] === engine.leechTargetUid[i]) {
+        const dx = engine.x[tgt] - engine.x[i];
+        const dy = engine.y[tgt] - engine.y[i];
+        if (dx * dx + dy * dy <= 85) {
+          parasitizedByLinks.push({ leech: i, host: tgt });
+        }
+      }
+    }
+
     const n = cells.length;
     const distinctTypes = counts.filter((c) => c > 0).length;
     const hasMembrane = counts[T_ARMOR] >= 2;
@@ -284,6 +314,8 @@ export class EcosystemAnalyzer {
       hasVenom,
       hasJaw,
       hasLeech,
+      parasitizingLinks,
+      parasitizedByLinks,
       hasBrain,
       hasStem,
       hasSpore,

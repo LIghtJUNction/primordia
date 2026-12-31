@@ -65,7 +65,7 @@ export const ATOM_TYPES = [
     en: 'Leech',
     color: '#FF2A85',
     hue: 334,
-    desc: '直接触碰咬住异族建立物理虹吸系绳，持续抽干宿主全身能量',
+    desc: '单向寄生吸盘：咬住异族建立单向寄生关系（宿主→寄生体），持续抽吸宿主全身能量',
   },
   {
     id: 'digest',
