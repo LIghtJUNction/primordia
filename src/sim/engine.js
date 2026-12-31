@@ -58,6 +58,7 @@ export class PixelLifeEngine {
     this.slot = new Uint8Array(MAX_CELLS);            // Active developmental tissue slot (0..3)
     this.density = new Float32Array(MAX_CELLS);
     this.neighborShield = new Float32Array(MAX_CELLS);// Protective membrane buffering from bonded Armor cells
+    this.heteroBonds = new Uint8Array(MAX_CELLS);     // Number of bonded neighbors of a DIFFERENT atomic type (division-of-labor synergy!)
 
     // Visible umbilical embryo tracking: -1 if not attached as a budding embryo, else parent Spore index!
     // Allows you to literally WATCH an embryo assemble pixel-by-pixel on the Spore organ before detaching!
@@ -207,29 +208,36 @@ export class PixelLifeEngine {
     this.sigY[i] = 0;
     this.mem[i] = 0;
 
-    // Random 4-slot developmental genome across all 9 atomic cell primitives
+    // Random 4-slot developmental genome with balanced representation across ALL 9 atomic primitives
+    // Ensure initial primordial genomes already explore diverse 4-organ combinations!
+    const used = new Set();
     for (let s = 0; s < SLOTS; s++) {
       const idx = i * SLOTS + s;
       let t;
       if (s === 0 && forcedType >= 0) {
         t = forcedType;
-      } else if (s === 0 && Math.random() < 0.34) {
-        t = Math.random() < 0.76 ? T_PHOTO : T_DIGEST;
+      } else if (s === 0 && Math.random() < 0.28) {
+        t = Math.random() < 0.62 ? T_PHOTO : (Math.random() < 0.5 ? T_DIGEST : T_VAULT);
       } else {
-        t = (Math.random() * NUM_TYPES) | 0;
+        // Pick distinct atomic organ types across the 4 developmental slots
+        for (let tries = 0; tries < 5; tries++) {
+          t = (Math.random() * NUM_TYPES) | 0;
+          if (!used.has(t)) break;
+        }
       }
+      used.add(t);
       this.gType[idx] = t;
-      this.gAdhesion[idx] = 0.32 + Math.random() * 0.68;
-      this.gDiffProb[idx] = 0.22 + Math.random() * 0.62;
+      this.gAdhesion[idx] = 0.36 + Math.random() * 0.64;
+      this.gDiffProb[idx] = 0.38 + Math.random() * 0.52;
     }
 
     this.gValence[i] = 2 + ((Math.random() * 3) | 0);
     this.gBondLen[i] = 2.25 + Math.random() * 0.75;
     this.gKinBias[i] = 0.30 + Math.random() * 0.65;
     this.gAsym[i] = (Math.random() - 0.5) * 0.65;
-    this.gBudSize[i] = 2 + ((Math.random() * 2) | 0); // 2 or 3 internal embryo bonds before detaching!
+    this.gBudSize[i] = 2 + ((Math.random() * 2) | 0);
     this.gSense[i] = Math.random();
-    this.gHueShift[i] = (Math.random() - 0.5) * 26;
+    this.gHueShift[i] = (Math.random() - 0.5) * 44;
 
     this.gSynGain[i] = (Math.random() - 0.25) * 2.6;
     this.gSynMem[i] = (Math.random() - 0.4) * 1.6;
@@ -538,7 +546,7 @@ export class PixelLifeEngine {
     this.gSense[child] = sense;
 
     let hueS = this.gHueShift[parent];
-    if (Math.random() < mut * 0.7) hueS = Math.max(-16, Math.min(16, hueS + (Math.random() - 0.5) * 7));
+    if (Math.random() < mut * 0.7) hueS = Math.max(-24, Math.min(24, hueS + (Math.random() - 0.5) * 10));
     this.gHueShift[child] = hueS;
 
     // Mutate synaptic weights
@@ -614,6 +622,7 @@ export class PixelLifeEngine {
       this.fy[i] = 0;
       this.density[i] = 0;
       this.neighborShield[i] = 0;
+      this.heteroBonds[i] = 0;
       this._inA[i] = 0;
       this._inX[i] = 0;
       this._inY[i] = 0;
@@ -841,26 +850,29 @@ export class PixelLifeEngine {
 
         const tj = this.type[j];
 
-        // Energy sharing: Vault acts as high-speed vascular heart; Spore actively feeds its assembling embryo!
+        // Strong Armor membrane shelter & Heterotypic division-of-labor synergy!
+        if (tj === T_ARMOR) this.neighborShield[i] += 1.0;
+        if (ti === T_ARMOR) this.neighborShield[j] += 1.0;
+        if (ti !== tj) {
+          this.heteroBonds[i]++;
+          this.heteroBonds[j]++;
+        }
+
+        // Energy sharing: heterotypic organs share faster so Photo/Vault/Digest readily power Armor/Motor/Neuron/Sensor/Spore!
         const hasVault = ti === T_VAULT || tj === T_VAULT;
-        let rate = baseShare * (hasVault ? 2.15 : 1.0);
-        const fillI = ti === T_VAULT ? this.energy[i] * 0.40 : this.energy[i];
-        const fillJ = tj === T_VAULT ? this.energy[j] * 0.40 : this.energy[j];
+        const heteroBoost = ti !== tj ? 1.45 : 0.82;
+        let rate = baseShare * (hasVault ? 2.2 : 1.0) * heteroBoost;
+        const fillI = ti === T_VAULT ? this.energy[i] * 0.42 : this.energy[i];
+        const fillJ = tj === T_VAULT ? this.energy[j] * 0.42 : this.energy[j];
         let dE = (fillI - fillJ) * rate;
 
-        // Active umbilical nutrient pumping into growing embryo!
         if (jIsEmbryoOfI && this.energy[i] > 0.55) dE += 0.28 * dt;
         else if (iIsEmbryoOfJ && this.energy[j] > 0.55) dE -= 0.28 * dt;
-        // Feed Spore reproductive organ from adjacent Vault/Digest/Photo
-        else if (tj === T_SPORE && this.energy[i] > 0.85) dE += 0.10 * dt;
-        else if (ti === T_SPORE && this.energy[j] > 0.85) dE -= 0.10 * dt;
+        else if (tj === T_SPORE && this.energy[i] > 0.82) dE += 0.12 * dt;
+        else if (ti === T_SPORE && this.energy[j] > 0.82) dE -= 0.12 * dt;
 
         this.energy[i] -= dE;
         this.energy[j] += dE;
-
-        // Strong Armor membrane shelter to bonded internal organs
-        if (tj === T_ARMOR) this.neighborShield[i] += 1.0;
-        if (ti === T_ARMOR) this.neighborShield[j] += 1.0;
 
         // Bioelectric Signal Conduction across bonded neural/sensor links
         if (ti === T_SENSOR || ti === T_NEURON) {
@@ -1012,41 +1024,50 @@ export class PixelLifeEngine {
         }
       }
 
-      // --- Atomic Thermodynamics ---
-      const shading = 1 / (1 + 0.17 * this.density[i]);
+      // --- Atomic Thermodynamics (Heterotypic Division-of-Labor Synergy!) ---
+      // Pure green monocultures shade each other heavily, while diverse multi-organ bodies
+      // (Armor + Vault + Motor + Sensor + Neuron + Fang + Digest + Spore) gain strong metabolic efficiency!
+      const shading = 1 / (1 + 0.34 * this.density[i]);
+      const synergy = 1 + Math.min(0.65, this.heteroBonds[i] * 0.24);
       let photoGain = 0;
-      let nutWant = 0.025 * env.n * dt;
+      let nutWant = 0.03 * env.n * dt;
 
       if (ti === T_PHOTO) {
-        photoGain = env.l * 0.72 * shading * dt;
+        photoGain = env.l * 0.56 * shading * synergy * dt;
       } else if (ti === T_DIGEST) {
-        // Dedicated digestive gut vacuums local nutrients (including debris cracked by Fangs!)
-        nutWant = 0.85 * env.n * dt;
+        nutWant = 0.68 * env.n * dt;
       } else if (ti === T_VAULT) {
-        photoGain = env.l * 0.10 * shading * dt;
+        // Golden Vaults capture ambient geothermal/solar trickle + store huge reserves
+        photoGain = env.l * 0.22 * shading * synergy * dt;
+        nutWant = 0.16 * env.n * dt;
+      } else if (ti === T_SENSOR || ti === T_NEURON) {
         nutWant = 0.08 * env.n * dt;
       }
-      const nutGain = this.fields.consumeNutrient(env.idx, nutWant) * 1.28;
+      const nutGain = this.fields.consumeNutrient(env.idx, nutWant) * 1.24;
 
       // Ultra-Strong Armor Defense & Enclosed Membrane Buffering
       const exposure = 1 / (1 + 0.68 * this.bondCount[i]);
       const shieldFrac = ti === T_ARMOR
         ? 0.94
         : Math.min(0.90, this.neighborShield[i] * 0.48);
-      const stressDrain = env.t * 0.40 * exposure * (1 - shieldFrac) * dt;
+      const stressDrain = env.t * 0.44 * exposure * (1 - shieldFrac) * dt;
 
-      let baseRate = 0.062;
-      if (ti === T_VAULT) baseRate = 0.040;
-      else if (ti === T_ARMOR) baseRate = 0.052;
-      else if (ti === T_NEURON || ti === T_SENSOR) baseRate = 0.052;
-      else if (ti === T_MOTOR) baseRate = brainDriven ? 0.066 : 0.075;
-      else if (ti === T_FANG) baseRate = 0.070;
-      else if (ti === T_DIGEST) baseRate = 0.062;
-      else if (ti === T_SPORE) baseRate = 0.056;
+      // Specialized support organs have very lean maintenance when bonded in a multi-organ body
+      let baseRate = 0.064;
+      if (ti === T_VAULT) baseRate = 0.032;
+      else if (ti === T_ARMOR) baseRate = 0.036;
+      else if (ti === T_NEURON || ti === T_SENSOR) baseRate = 0.038;
+      else if (ti === T_MOTOR) baseRate = brainDriven ? 0.046 : 0.056;
+      else if (ti === T_FANG) baseRate = 0.054;
+      else if (ti === T_DIGEST) baseRate = 0.058;
+      else if (ti === T_SPORE) baseRate = 0.042;
+      else if (ti === T_PHOTO) baseRate = 0.066;
 
-      const speedCost = Math.sqrt(spd2) * (brainDriven ? 0.0014 : 0.0024);
-      const crowdCost = 0.0036 * this.density[i];
-      const basal = (baseRate + speedCost + crowdCost) * metabScale * dt;
+      // Division-of-labor efficiency discount for cells bonded to complementary atomic organs!
+      const synDiscount = 1 - Math.min(0.32, this.heteroBonds[i] * 0.11);
+      const speedCost = Math.sqrt(spd2) * (brainDriven ? 0.0012 : 0.0022);
+      const crowdCost = 0.0045 * this.density[i];
+      const basal = (baseRate * synDiscount + speedCost + crowdCost) * metabScale * dt;
 
       const maxE = ti === T_VAULT ? 4.8 : 2.35;
       this.energy[i] = Math.min(maxE, this.energy[i] + photoGain + nutGain - stressDrain - basal);
@@ -1323,7 +1344,7 @@ export class PixelLifeEngine {
 
   getCellHue(i) {
     const baseHue = ATOM_TYPES[this.type[i]].hue;
-    const h = baseHue + this.gHueShift[i] * 0.65;
+    const h = baseHue + this.gHueShift[i] * 0.85;
     return ((h % 360) + 360) % 360;
   }
 
@@ -1336,10 +1357,10 @@ export class PixelLifeEngine {
     const bonded = this.bondCount[i] > 0;
     const ti = this.type[i];
     const neuralGlow = (ti === T_NEURON || ti === T_SENSOR) ? Math.abs(this.sigA[i]) * 0.14 : 0;
-    const sat = lightMode ? (bonded ? 0.85 : 0.74) : (bonded ? 0.92 : 0.82);
+    const sat = lightMode ? (bonded ? 0.88 : 0.76) : (bonded ? 0.96 : 0.86);
     const lit = lightMode
-      ? Math.max(0.34, (bonded ? 0.44 : 0.48) - neuralGlow * 0.5)
-      : Math.min(0.76, (bonded ? 0.59 : 0.54) + neuralGlow);
+      ? Math.max(0.35, (bonded ? 0.45 : 0.49) - neuralGlow * 0.4)
+      : Math.min(0.78, (bonded ? 0.61 : 0.56) + neuralGlow);
     return hslToRgb(hue, sat, lit);
   }
 }

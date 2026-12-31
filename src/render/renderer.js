@@ -22,12 +22,12 @@ export class PixelRenderer {
     this.bondColors = { dark: [], light: [] };
     for (let b = 0; b < 12; b++) {
       const deg = b * 30 + 15;
-      const [dr, dg, db] = hueToRgb(deg, 0.88, 0.62);
-      const [lr, lg, lb] = hueToRgb(deg, 0.78, 0.46);
-      this.glowSprites.dark.push(this._makeGlowSprite(dr, dg, db, 0.27));
-      this.glowSprites.light.push(this._makeGlowSprite(lr, lg, lb, 0.14));
-      this.bondColors.dark.push(`rgba(${dr},${dg},${db},0.56)`);
-      this.bondColors.light.push(`rgba(${lr},${lg},${lb},0.48)`);
+      const [dr, dg, db] = hueToRgb(deg, 0.94, 0.62);
+      const [lr, lg, lb] = hueToRgb(deg, 0.80, 0.46);
+      this.glowSprites.dark.push(this._makeGlowSprite(dr, dg, db, 0.15));
+      this.glowSprites.light.push(this._makeGlowSprite(lr, lg, lb, 0.10));
+      this.bondColors.dark.push(`rgba(${dr},${dg},${db},0.62)`);
+      this.bondColors.light.push(`rgba(${lr},${lg},${lb},0.50)`);
     }
 
     // Bounded camera state
@@ -192,9 +192,10 @@ export class PixelRenderer {
         g = 244 + l * 9 + n * 5 - t * 38 - lContour * 4 - tContour * 14;
         b = 248 + l * 1 + n * 4 - t * 24 - lContour * 2 - tContour * 8;
       } else {
-        r = 7 + l * 25 + t * 52 + n * 5 + lContour * 8 + tContour * 14;
-        g = 9 + l * 24 + n * 34 + t * 7 + lContour * 7 + tContour * 2;
-        b = 15 + l * 16 + n * 32 + t * 28 + lContour * 4 + tContour * 8;
+        // Pure deep obsidian-navy substrate so all 9 jewel pixel hues pop with maximum clarity (zero brown mud!)
+        r = 5 + l * 15 + t * 34 + n * 2 + lContour * 6 + tContour * 10;
+        g = 7 + l * 16 + n * 22 + t * 4 + lContour * 6 + tContour * 2;
+        b = 14 + l * 14 + n * 24 + t * 24 + lContour * 5 + tContour * 8;
       }
 
       const o = i * 4;
@@ -280,9 +281,9 @@ export class PixelRenderer {
 
     const margin = 24;
 
-    // 3. Soft 12-Hue Bioluminescent Aura behind multicellular (bonded) cells
+    // 3. Tight, clean 12-Hue Bioluminescent Aura (zero muddy haze overlap in dense colonies)
     const sprites = lightMode ? this.glowSprites.light : this.glowSprites.dark;
-    const auraSize = Math.max(11, scale * 5.0);
+    const auraSize = Math.max(8, scale * 3.0);
     const halfAura = auraSize * 0.5;
 
     for (let i = 0; i < MAX_CELLS; i++) {
